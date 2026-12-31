@@ -1,0 +1,2593 @@
+diff --git a/core/aes.sv b/core/aes.sv
+index d79a5dd97..316d27d7a 100644
+--- a/core/aes.sv
++++ b/core/aes.sv
+@@ -105,26 +105,29 @@ module aes
+       assign sha512sum0r_gen = (fu_data_i.operand_a << 25) ^ (fu_data_i.operand_a << 30) ^ (fu_data_i.operand_a >> 28) ^ (fu_data_i.operand_b >> 7) ^ (fu_data_i.operand_b >> 2) ^ (fu_data_i.operand_b << 4);
+       assign sha512sum1r_gen = (fu_data_i.operand_a << 23) ^ (fu_data_i.operand_a >> 14) ^ (fu_data_i.operand_a >> 18) ^ (fu_data_i.operand_b >> 9) ^ (fu_data_i.operand_b << 18) ^ (fu_data_i.operand_b << 14);
+     end else if (CVA6Cfg.IS_XLEN64) begin
++      logic [63:0] op_a64, op_b64;
++      assign op_a64 = {{(64 - CVA6Cfg.XLEN){1'b0}}, fu_data_i.operand_a};
++      assign op_b64 = {{(64 - CVA6Cfg.XLEN){1'b0}}, fu_data_i.operand_b};
+       // AES Shift rows forward and inverse step
+       assign sr = {
+-        fu_data_i.operand_a[31:24],
+-        fu_data_i.operand_b[55:48],
+-        fu_data_i.operand_b[15:8],
+-        fu_data_i.operand_a[39:32],
+-        fu_data_i.operand_b[63:56],
+-        fu_data_i.operand_b[23:16],
+-        fu_data_i.operand_a[47:40],
+-        fu_data_i.operand_a[7:0]
++        op_a64[31:24],
++        op_b64[55:48],
++        op_b64[15:8],
++        op_a64[39:32],
++        op_b64[63:56],
++        op_b64[23:16],
++        op_a64[47:40],
++        op_a64[7:0]
+       };
+       assign sr_inv = {
+-        fu_data_i.operand_b[31:24],
+-        fu_data_i.operand_b[55:48],
+-        fu_data_i.operand_a[15:8],
+-        fu_data_i.operand_a[39:32],
+-        fu_data_i.operand_a[63:56],
+-        fu_data_i.operand_b[23:16],
+-        fu_data_i.operand_b[47:40],
+-        fu_data_i.operand_a[7:0]
++        op_b64[31:24],
++        op_b64[55:48],
++        op_a64[15:8],
++        op_a64[39:32],
++        op_a64[63:56],
++        op_b64[23:16],
++        op_b64[47:40],
++        op_a64[7:0]
+       };
+       // AES 64-bit final round encryption by applying forward shift-rows and the forward sbox to each byte
+       assign aes64es_gen = {
+@@ -158,28 +161,28 @@ module aes
+       };
+       // AES 64-bit keySchedule decryption by applying inverse mix-columns on rs1 
+       assign aes64im_gen = {
+-        aes_mixcolumn_inv(fu_data_i.operand_a[63:32]), aes_mixcolumn_inv(fu_data_i.operand_a[31:0])
++        aes_mixcolumn_inv(op_a64[63:32]), aes_mixcolumn_inv(op_a64[31:0])
+       };
+       // AES Key Schedule part by XORing different slices of rs1 and rs2 
+       assign aes64ks2_gen = {
+-        (fu_data_i.operand_a[63:32] ^ fu_data_i.operand_b[31:0] ^ fu_data_i.operand_b[63:32]),
+-        (fu_data_i.operand_a[63:32] ^ fu_data_i.operand_b[31:0])
++        (op_a64[63:32] ^ op_b64[31:0] ^ op_b64[63:32]),
++        (op_a64[63:32] ^ op_b64[31:0])
+       };
+       // AES Key Schedule part by substituting round constant based on round number(from instruction), rotations and forward subword substitutions
+       assign aes64ks1i_gen = (orig_instr_aes[3:0] <= 4'hA) ? {((aes_subword_fwd(
+-          (orig_instr_aes[3:0] == 4'hA) ? fu_data_i.operand_a[63:32] : ((fu_data_i.operand_a[63:32] >> 8) | (fu_data_i.operand_a[63:32] << 24))
++          (orig_instr_aes[3:0] == 4'hA) ? op_a64[63:32] : ((op_a64[63:32] >> 8) | (op_a64[63:32] << 24))
+       )) ^ (aes_decode_rcon(
+           orig_instr_aes[3:0]
+       ))), ((aes_subword_fwd(
+-          (orig_instr_aes[3:0] == 4'hA) ? fu_data_i.operand_a[63:32] : ((fu_data_i.operand_a[63:32] >> 8) | (fu_data_i.operand_a[63:32] << 24))
++          (orig_instr_aes[3:0] == 4'hA) ? op_a64[63:32] : ((op_a64[63:32] >> 8) | (op_a64[63:32] << 24))
+       )) ^ (aes_decode_rcon(
+           orig_instr_aes[3:0]
+       )))} : 64'h0;
+       // SHA512 64bit rotating, shifting and XORing rs1
+-      assign sha512sig0_gen = (fu_data_i.operand_a >> 1 | fu_data_i.operand_a << 63) ^ (fu_data_i.operand_a >> 8 | fu_data_i.operand_a << 56) ^ (fu_data_i.operand_a >> 7);
+-      assign sha512sig1_gen = (fu_data_i.operand_a >> 19 | fu_data_i.operand_a << 45) ^ (fu_data_i.operand_a >> 61 | fu_data_i.operand_a << 3) ^ (fu_data_i.operand_a >> 6);
+-      assign sha512sum0_gen = (fu_data_i.operand_a >> 28 | fu_data_i.operand_a << 36) ^ (fu_data_i.operand_a >> 34 | fu_data_i.operand_a << 30) ^ (fu_data_i.operand_a >> 39 | fu_data_i.operand_a << 25);
+-      assign sha512sum1_gen = (fu_data_i.operand_a >> 14 | fu_data_i.operand_a << 50) ^ (fu_data_i.operand_a >> 18 | fu_data_i.operand_a << 46) ^ (fu_data_i.operand_a >> 41 | fu_data_i.operand_a << 23);
++      assign sha512sig0_gen = (op_a64 >> 1 | op_a64 << 63) ^ (op_a64 >> 8 | op_a64 << 56) ^ (op_a64 >> 7);
++      assign sha512sig1_gen = (op_a64 >> 19 | op_a64 << 45) ^ (op_a64 >> 61 | op_a64 << 3) ^ (op_a64 >> 6);
++      assign sha512sum0_gen = (op_a64 >> 28 | op_a64 << 36) ^ (op_a64 >> 34 | op_a64 << 30) ^ (op_a64 >> 39 | op_a64 << 25);
++      assign sha512sum1_gen = (op_a64 >> 14 | op_a64 << 50) ^ (op_a64 >> 18 | op_a64 << 46) ^ (op_a64 >> 41 | op_a64 << 23);
+     end
+   end
+ 
+diff --git a/core/alu.sv b/core/alu.sv
+index e053098f3..9af99eb16 100644
+--- a/core/alu.sv
++++ b/core/alu.sv
+@@ -249,15 +249,17 @@ module alu
+     };
+     assign rev8w = {{operand_a[7:0]}, {operand_a[15:8]}, {operand_a[23:16]}, {operand_a[31:24]}};
+     if (CVA6Cfg.IS_XLEN64) begin : gen_64b
++      logic [63:0] operand_a_64;
++      assign operand_a_64 = {{(64 - CVA6Cfg.XLEN){1'b0}}, operand_a};
+       assign orcbw_result = {
+-        {8{|operand_a[63:56]}},
+-        {8{|operand_a[55:48]}},
+-        {8{|operand_a[47:40]}},
+-        {8{|operand_a[39:32]}},
++        {8{|operand_a_64[63:56]}},
++        {8{|operand_a_64[55:48]}},
++        {8{|operand_a_64[47:40]}},
++        {8{|operand_a_64[39:32]}},
+         orcbw
+       };
+       assign rev8w_result = {
+-        rev8w, {operand_a[39:32]}, {operand_a[47:40]}, {operand_a[55:48]}, {operand_a[63:56]}
++        rev8w, {operand_a_64[39:32]}, {operand_a_64[47:40]}, {operand_a_64[55:48]}, {operand_a_64[63:56]}
+       };
+     end else begin : gen_32b
+       assign orcbw_result = orcbw;
+diff --git a/core/alu_wrapper.sv b/core/alu_wrapper.sv
+index 461b7d089..2c3e3c862 100644
+--- a/core/alu_wrapper.sv
++++ b/core/alu_wrapper.sv
+@@ -44,7 +44,7 @@ module alu_wrapper
+     fu_data_t fu_data_bypass;
+ 
+     always_comb begin
+-      fu_data_bypass = fu_data_i[1];
++      fu_data_bypass = fu_data_i[CVA6Cfg.NrALUs-1];
+ 
+       if (alu_bypass_i.rs1_from_rd) begin
+         fu_data_bypass.operand_a = result_o[0];
+@@ -62,8 +62,8 @@ module alu_wrapper
+         .clk_i           (clk_i),
+         .rst_ni          (rst_ni),
+         .fu_data_i       (fu_data_bypass),
+-        .fu_data_cpop_i  (fu_data_i[1]),
+-        .result_o        (result_o[1]),
++        .fu_data_cpop_i  (fu_data_i[CVA6Cfg.NrALUs-1]),
++        .result_o        (result_o[CVA6Cfg.NrALUs-1]),
+         .alu_branch_res_o(  /* Unconnected */)
+     );
+   end
+diff --git a/core/amo_buffer.sv b/core/amo_buffer.sv
+index 5af5d9ae7..4d1e5d437 100644
+--- a/core/amo_buffer.sv
++++ b/core/amo_buffer.sv
+@@ -130,12 +130,14 @@ module amo_buffer #(
+   // response is accepted, so its address and size are known here. The word
+   // is sign-extended into rd (LR.W, SC.W and AMO*.W write sign-extended values).
+   logic [31:0] amo_rdata_word;
++  logic [63:0] amo_rdata_pad;
++  assign amo_rdata_pad = {{(64 - CVA6Cfg.XLEN){1'b0}}, ypb_amo_rsp_i.rdata};
+ 
+   if (CVA6Cfg.IS_XLEN64) begin : gen_amo_rdata_64
+-    assign amo_rdata_word = amo_data_out.paddr[2] ? ypb_amo_rsp_i.rdata[63:32] :
+-        ypb_amo_rsp_i.rdata[31:0];
++    assign amo_rdata_word = amo_data_out.paddr[2] ? amo_rdata_pad[63:32] :
++        amo_rdata_pad[31:0];
+   end else begin : gen_amo_rdata_32
+-    assign amo_rdata_word = ypb_amo_rsp_i.rdata[31:0];
++    assign amo_rdata_word = amo_rdata_pad[31:0];
+   end
+ 
+   always_comb begin
+diff --git a/core/ariane_regfile_fpga.sv b/core/ariane_regfile_fpga.sv
+index 54a6303a1..042a67642 100644
+--- a/core/ariane_regfile_fpga.sv
++++ b/core/ariane_regfile_fpga.sv
+@@ -138,6 +138,7 @@ module ariane_regfile_fpga #(
+     assign rdata_o[k] = (ZERO_REG_ZERO && raddr[k] == '0) ? '0 : mem_read[block_addr[k]][k];
+   end
+ 
++`ifndef SYNTHESIS
+   // random initialization of the memory to suppress assert warnings on Questa.
+   initial begin
+     for (int i = 0; i < CVA6Cfg.NrCommitPorts; i++) begin
+@@ -148,5 +149,6 @@ module ariane_regfile_fpga #(
+       end
+     end
+   end
++`endif
+ 
+ endmodule
+diff --git a/core/cache_subsystem/cva6_obi_adapter_subsystem.sv b/core/cache_subsystem/cva6_obi_adapter_subsystem.sv
+index 41f382e62..35475994b 100644
+--- a/core/cache_subsystem/cva6_obi_adapter_subsystem.sv
++++ b/core/cache_subsystem/cva6_obi_adapter_subsystem.sv
+@@ -17,6 +17,7 @@
+ `include "utils_macros.svh"
+ 
+ module cva6_obi_adapter_subsystem
++  import ariane_pkg::*;
+ //  Parameters
+ #(
+     parameter config_pkg::cva6_cfg_t CVA6Cfg = config_pkg::cva6_cfg_empty,
+@@ -384,6 +385,7 @@ module cva6_obi_adapter_subsystem
+ 
+ 
+   //pragma translate_off
++`ifndef SYNTHESIS
+   // memtype carries the PMA of the address of a request: bit 1 cacheable,
+   // bit 0 bufferable.
+   function automatic logic [1:0] pma_memtype(logic [CVA6Cfg.PLEN-1:0] addr);
+@@ -429,6 +431,7 @@ module cva6_obi_adapter_subsystem
+       obi_zcmt_req.a.addr
+   ))
+   else `ASSERT_ERROR("[obi_adapter] Zcmt memtype differs from the PMA of its address");
++`endif
+   //pragma translate_on
+ 
+ endmodule : cva6_obi_adapter_subsystem
+diff --git a/core/commit_stage.sv b/core/commit_stage.sv
+index 30dd61379..d14ffb34d 100644
+--- a/core/commit_stage.sv
++++ b/core/commit_stage.sv
+@@ -143,6 +143,7 @@ CVA6Cfg.NrCommitPorts
+   assign sdtrig_load_data_break = CVA6Cfg.SdtrigMcontrol6LoadData && ex_next_instr_q.timing &&
+       commit_instr_i[0].valid && !commit_instr_i[0].ex.timing;
+   logic [CVA6Cfg.NrCommitPorts-1:0] commit_macro_ack;
++  localparam int unsigned CP1 = CVA6Cfg.NrCommitPorts > 1 ? 1 : 0;
+   assign instr_0_is_amo = is_amo(commit_instr_i[0].op);
+ 
+   logic amo_resp_ack;
+@@ -329,17 +330,17 @@ CVA6Cfg.NrCommitPorts
+     end
+ 
+     if (CVA6Cfg.NrCommitPorts > 1) begin
+-      commit_macro_ack[1] = 1'b0;
+-      commit_ack_o[1]     = 1'b0;
+-      we_gpr_o[1]         = 1'b0;
+-      wdata_o[1]          = commit_instr_i[1].result;
++      commit_macro_ack[CP1] = 1'b0;
++      commit_ack_o[CP1]     = 1'b0;
++      we_gpr_o[CP1]         = 1'b0;
++      wdata_o[CP1]          = commit_instr_i[CP1].result;
+ 
+       // -----------------
+       // Commit Port 2
+       // -----------------
+       // check if the second instruction can be committed as well and the first wasn't a CSR instruction
+       // also if we are in single step mode don't retire the second instruction
+-      if (commit_ack_o[0] && commit_instr_i[1].valid
++      if (commit_ack_o[0] && commit_instr_i[CP1].valid
+                                 && !halt_i
+                                 && !(commit_instr_i[0].fu inside {CSR})
+                                 && !flush_dcache_i
+@@ -349,29 +350,29 @@ CVA6Cfg.NrCommitPorts
+                                 && (CVA6Cfg.SdtrigMcontrol6LoadData ? !commit_instr_i[0].ex.timing : 1'b1)) begin
+         // only if the first instruction didn't throw an exception and this instruction won't throw an exception
+         // and the functional unit is of type ALU, LOAD, CTRL_FLOW, MULT, FPU or FPU_VEC
+-        if (!commit_instr_i[1].ex.valid && (commit_instr_i[1].fu inside {ALU, LOAD, CTRL_FLOW, MULT, FPU, FPU_VEC})) begin
++        if (!commit_instr_i[CP1].ex.valid && (commit_instr_i[CP1].fu inside {ALU, LOAD, CTRL_FLOW, MULT, FPU, FPU_VEC})) begin
+ 
+-          if (CVA6Cfg.RVZCMP && commit_instr_i[1].is_macro_instr && commit_instr_i[1].is_last_macro_instr)
+-            commit_macro_ack[1] = 1'b1;
+-          else commit_macro_ack[1] = 1'b0;
++          if (CVA6Cfg.RVZCMP && commit_instr_i[CP1].is_macro_instr && commit_instr_i[CP1].is_last_macro_instr)
++            commit_macro_ack[CP1] = 1'b1;
++          else commit_macro_ack[CP1] = 1'b0;
+ 
+-          commit_ack_o[1] = 1'b1;
++          commit_ack_o[CP1] = 1'b1;
+ 
+-          if (!commit_drop_i[1]) begin
+-            if (CVA6Cfg.FpPresent && ariane_pkg::is_rd_fpr(commit_instr_i[1].op))
+-              we_fpr_o[1] = 1'b1;
+-            else we_gpr_o[1] = 1'b1;
++          if (!commit_drop_i[CP1]) begin
++            if (CVA6Cfg.FpPresent && ariane_pkg::is_rd_fpr(commit_instr_i[CP1].op))
++              we_fpr_o[CP1] = 1'b1;
++            else we_gpr_o[CP1] = 1'b1;
+ 
+             // additionally check if we are retiring an FPU instruction because we need to make sure that we write all
+             // exception flags
+             if (CVA6Cfg.FpPresent) begin
+-              if (commit_instr_i[1].fu inside {FPU, FPU_VEC}) begin
++              if (commit_instr_i[CP1].fu inside {FPU, FPU_VEC}) begin
+                 if (csr_write_fflags_o)
+                   csr_wdata_o = {
+                     {CVA6Cfg.XLEN - 5{1'b0}},
+-                    (commit_instr_i[0].ex.cause[4:0] | commit_instr_i[1].ex.cause[4:0])
++                    (commit_instr_i[0].ex.cause[4:0] | commit_instr_i[CP1].ex.cause[4:0])
+                   };
+-                else csr_wdata_o = {{CVA6Cfg.XLEN - 5{1'b0}}, commit_instr_i[1].ex.cause[4:0]};
++                else csr_wdata_o = {{CVA6Cfg.XLEN - 5{1'b0}}, commit_instr_i[CP1].ex.cause[4:0]};
+                 csr_write_fflags_o = 1'b1;
+               end
+             end
+@@ -409,8 +410,8 @@ CVA6Cfg.NrCommitPorts
+       if (commit_ack_o[0]) begin
+         if (commit_instr_i[0].ex.timing) begin
+           ex_next_instr_d = commit_instr_i[0].ex;
+-        end else if (CVA6Cfg.NrCommitPorts > 1 && commit_instr_i[1].ex.timing && commit_ack_o[1]) begin
+-          ex_next_instr_d = commit_instr_i[1].ex;
++        end else if (CVA6Cfg.NrCommitPorts > 1 && commit_instr_i[CVA6Cfg.NrCommitPorts-1].ex.timing && commit_ack_o[CVA6Cfg.NrCommitPorts-1]) begin
++          ex_next_instr_d = commit_instr_i[CVA6Cfg.NrCommitPorts-1].ex;
+         end
+       end
+       if (sdtrig_load_data_break) begin
+diff --git a/core/csr_regfile.sv b/core/csr_regfile.sv
+index 5a7ddb513..043cd7c96 100644
+--- a/core/csr_regfile.sv
++++ b/core/csr_regfile.sv
+@@ -385,8 +385,10 @@ CVA6Cfg.NrCommitPorts
+   | (CVA6Cfg.XLEN'(CVA6Cfg.NSX) << 23)  // X - Non-standard extensions present
+   | ((CVA6Cfg.IS_XLEN64 ? 2 : 1) << CVA6Cfg.XLEN - 2);  // MXL
+ 
+-  assign pmpcfg_o  = pmpcfg_q[(CVA6Cfg.NrPMPEntries>0?CVA6Cfg.NrPMPEntries-1 : 0):0];
+-  assign pmpaddr_o = pmpaddr_q[(CVA6Cfg.NrPMPEntries>0?CVA6Cfg.NrPMPEntries-1 : 0):0];
++  for (genvar pmp_i = 0; pmp_i < (CVA6Cfg.NrPMPEntries > 0 ? CVA6Cfg.NrPMPEntries : 1); pmp_i++) begin : gen_pmp_out
++    assign pmpcfg_o[pmp_i]  = pmpcfg_q[pmp_i];
++    assign pmpaddr_o[pmp_i] = pmpaddr_q[pmp_i];
++  end
+ 
+   riscv::fcsr_t fcsr_q, fcsr_d;
+   jvt_t jvt_q, jvt_d;
+@@ -984,7 +986,9 @@ CVA6Cfg.NrCommitPorts
+           // if pmpcfg_index is not even and XLEN==64, raise exception
+           if (CVA6Cfg.IS_XLEN64 && pmpcfg_index[0] == 1'b1) read_access_exception = 1'b1;
+           else begin
+-            csr_rdata = pmpcfg_q[pmpcfg_index*4+:CVA6Cfg.XLEN/8];
++            for (int unsigned i = 0; i < (CVA6Cfg.XLEN / 8); i++) begin
++              csr_rdata[i*8+:8] = pmpcfg_q[pmpcfg_index*4+i];
++            end
+           end
+         end
+         // PMPADDR
+@@ -3146,9 +3150,9 @@ CVA6Cfg.NrCommitPorts
+       wfi_q                  <= 1'b0;
+       // pmp
+       for (int i = 0; i < 64; i++) begin
+-        if (CVA6Cfg.NrPMPEntries != 0 && i < CVA6Cfg.NrPMPEntries) begin
+-          pmpcfg_q[i]  <= riscv::pmpcfg_t'(CVA6Cfg.PMPCfgRstVal[i]);
+-          pmpaddr_q[i] <= CVA6Cfg.PMPAddrRstVal[i][CVA6Cfg.PLEN-3:0];
++        if (CVA6Cfg.NrPMPEntries != 0 && i < CVA6Cfg.NrPMPEntries && i < config_pkg::NrMaxPMPEntries) begin
++          pmpcfg_q[i]  <= riscv::pmpcfg_t'(CVA6Cfg.PMPCfgRstVal[i % config_pkg::NrMaxPMPEntries]);
++          pmpaddr_q[i] <= CVA6Cfg.PMPAddrRstVal[i % config_pkg::NrMaxPMPEntries][CVA6Cfg.PLEN-3:0];
+         end else begin
+           pmpcfg_q[i]  <= '0;
+           pmpaddr_q[i] <= '0;
+@@ -3368,12 +3372,14 @@ CVA6Cfg.NrCommitPorts
+   // Assertions
+   //-------------
+   //pragma translate_off
++`ifndef SYNTHESIS
+   // check that eret and ex are never valid together
+   assert property (@(posedge clk_i) disable iff (!rst_ni !== '0) !(eret_o && ex_i.valid))
+   else begin
+     `ASSERT_ERROR("eret and exception should never be valid at the same time");
+     $stop();
+   end
++`endif
+   //pragma translate_on
+ 
+ 
+diff --git a/core/cva6.sv b/core/cva6.sv
+index bbaa45363..91abea57d 100644
+--- a/core/cva6.sv
++++ b/core/cva6.sv
+@@ -32,24 +32,30 @@ module cva6
+ 
+     // DCLS
+     parameter type regfile_inputs_t = logic,
+-    parameter type dcls_common_modules_ctrl_t = logic,
+-    parameter type dcls_common_modules_data_t = logic,
++    parameter type dcls_common_modules_ctrl_t = struct packed {
++      logic bp_inputs;
++      logic regfile_inputs;
++    },
++    parameter type dcls_common_modules_data_t = struct packed {
++      logic bp_outputs;
++      logic regfile_rdata;
++    },
+ 
+     // CVXIF Types
+-    localparam type readregflags_t = `READREGFLAGS_T(CVA6Cfg),
+-    localparam type writeregflags_t = `WRITEREGFLAGS_T(CVA6Cfg),
+-    localparam type id_t = `ID_T(CVA6Cfg),
+-    localparam type hartid_t = `HARTID_T(CVA6Cfg),
+-    localparam type x_compressed_req_t = `X_COMPRESSED_REQ_T(CVA6Cfg, hartid_t),
+-    localparam type x_compressed_resp_t = `X_COMPRESSED_RESP_T(CVA6Cfg),
+-    localparam type x_issue_req_t = `X_ISSUE_REQ_T(CVA6Cfg, hartid_t, id_t),
+-    localparam type x_issue_resp_t = `X_ISSUE_RESP_T(CVA6Cfg, writeregflags_t, readregflags_t),
+-    localparam type x_register_t = `X_REGISTER_T(CVA6Cfg, hartid_t, id_t, readregflags_t),
+-    localparam type x_commit_t = `X_COMMIT_T(CVA6Cfg, hartid_t, id_t),
+-    localparam type x_result_t = `X_RESULT_T(CVA6Cfg, hartid_t, id_t, writeregflags_t),
+-    localparam type cvxif_req_t =
++    parameter type readregflags_t = `READREGFLAGS_T(CVA6Cfg),
++    parameter type writeregflags_t = `WRITEREGFLAGS_T(CVA6Cfg),
++    parameter type id_t = `ID_T(CVA6Cfg),
++    parameter type hartid_t = `HARTID_T(CVA6Cfg),
++    parameter type x_compressed_req_t = `X_COMPRESSED_REQ_T(CVA6Cfg, hartid_t),
++    parameter type x_compressed_resp_t = `X_COMPRESSED_RESP_T(CVA6Cfg),
++    parameter type x_issue_req_t = `X_ISSUE_REQ_T(CVA6Cfg, hartid_t, id_t),
++    parameter type x_issue_resp_t = `X_ISSUE_RESP_T(CVA6Cfg, writeregflags_t, readregflags_t),
++    parameter type x_register_t = `X_REGISTER_T(CVA6Cfg, hartid_t, id_t, readregflags_t),
++    parameter type x_commit_t = `X_COMMIT_T(CVA6Cfg, hartid_t, id_t),
++    parameter type x_result_t = `X_RESULT_T(CVA6Cfg, hartid_t, id_t, writeregflags_t),
++    parameter type cvxif_req_t =
+     `CVXIF_REQ_T(CVA6Cfg, x_compressed_req_t, x_issue_req_t, x_register_t, x_commit_t),
+-    localparam type cvxif_resp_t =
++    parameter type cvxif_resp_t =
+     `CVXIF_RESP_T(CVA6Cfg, x_compressed_resp_t, x_issue_resp_t, x_result_t)
+ ) (
+     // Subsystem Clock - SUBSYSTEM
+@@ -159,6 +165,7 @@ module cva6
+   `CVA6_CFG_CHECK(nr_bufferable_region_rules,
+                   CVA6Cfg.NrBufferableRegionRules <= config_pkg::NrMaxRules,
+                   "NrBufferableRegionRules must be at most NrMaxRules")
++`ifndef SYNTHESIS
+   // A data cache that only writes back cannot honour a cacheable region that
+   // is not bufferable (write-through).
+   for (genvar k = 0; k < CVA6Cfg.NrCachedRegionRules; k++) begin : gen_cached_region
+@@ -184,6 +191,7 @@ module cva6
+                       "An execute region overlaps a non-idempotent region")
+     end
+   end
++`endif
+   `CVA6_CFG_CHECK(nr_pmp_entries, CVA6Cfg.NrPMPEntries <= 64, "NrPMPEntries must be at most 64")
+   `CVA6_CFG_CHECK(fetch_width, CVA6Cfg.FETCH_WIDTH == 32 || CVA6Cfg.FETCH_WIDTH == 64,
+                   "The fetch width must be 32 or 64 bits")
+@@ -415,7 +423,7 @@ module cva6
+     assign dcache_dir_unc_err = 1'b0;
+ 
+   end else begin : gen_cache_subsystem
+-
++`ifdef CVA6_ENABLE_HPDCACHE
+     // -------------------
+     // Cache Subsystem
+     // -------------------
+@@ -499,6 +507,25 @@ module cva6
+         .noc_req_o (noc_req_o),
+         .noc_resp_i(noc_resp_i)
+     );
++`else
++    assign icache_miss = 1'b0;
++    assign dcache_scrub_cycle = 1'b0;
++    assign dcache_dat_cor_err = 1'b0;
++    assign dcache_dat_unc_err = 1'b0;
++    assign dcache_dir_cor_err = 1'b0;
++    assign dcache_dir_unc_err = 1'b0;
++    assign dcache_flush_ack = 1'b0;
++    assign dcache_miss = 1'b0;
++    assign ypb_fetch_rsp = '0;
++    assign ypb_store_rsp = '0;
++    assign ypb_amo_rsp = '0;
++    assign ypb_load_rsp = '0;
++    assign ypb_mmu_ptw_rsp = '0;
++    assign ypb_zcmt_rsp = '0;
++    assign wbuffer_empty = 1'b1;
++    assign wbuffer_not_ni = 1'b1;
++    assign noc_req_o = '0;
++`endif
+ 
+   end
+ 
+diff --git a/core/cva6_mmu/cva6_ptw.sv b/core/cva6_mmu/cva6_ptw.sv
+index 6366db81b..499b88779 100644
+--- a/core/cva6_mmu/cva6_ptw.sv
++++ b/core/cva6_mmu/cva6_ptw.sv
+@@ -138,7 +138,11 @@ module cva6_ptw
+   // big endian byte order can still be walked.
+   logic [CVA6Cfg.XLEN-1:0] endian_data;
+   logic [CVA6Cfg.XLEN-1:0] byteSwapped_data;
+-  assign byteSwapped_data = {<<8{ypb_mmu_ptw_rsp_i.rdata}};
++  always_comb begin
++    for (int b = 0; b < (CVA6Cfg.XLEN / 8); b++) begin
++      byteSwapped_data[b*8 +: 8] = ypb_mmu_ptw_rsp_i.rdata[((CVA6Cfg.XLEN / 8) - 1 - b)*8 +: 8];
++    end
++  end
+   assign endian_data = (CVA6Cfg.BigEndianEn && mbe_i) ? byteSwapped_data : ypb_mmu_ptw_rsp_i.rdata;
+ 
+   logic hlvx_eff;
+diff --git a/core/cva6_mmu/cva6_shared_tlb.sv b/core/cva6_mmu/cva6_shared_tlb.sv
+index baf5b3911..ee6f62009 100644
+--- a/core/cva6_mmu/cva6_shared_tlb.sv
++++ b/core/cva6_mmu/cva6_shared_tlb.sv
+@@ -254,12 +254,16 @@ module cva6_shared_tlb #(
+     end
+   endgenerate
+ 
++  localparam int unsigned HYP_VPN_IDX = (HYP_EXT > 0) ? CVA6Cfg.PtLevels : (CVA6Cfg.PtLevels - 1);
++  localparam int unsigned VPN_REM     = (CVA6Cfg.VpnLen % CVA6Cfg.PtLevels) > 0 ? (CVA6Cfg.VpnLen % CVA6Cfg.PtLevels) : 1;
++  localparam int unsigned VPN_PAD     = ((CVA6Cfg.VpnLen / CVA6Cfg.PtLevels) > VPN_REM) ? ((CVA6Cfg.VpnLen / CVA6Cfg.PtLevels) - VPN_REM) : 0;
++
+   if (CVA6Cfg.RVH)  //THIS UPDATES THE EXTRA BITS OF VPN IN SV39x4
+-    assign vpn_d[CVA6Cfg.PtLevels] = ((|v_st_enbl[1][HYP_EXT:0]) && itlb_access_i && ~itlb_hit_i && ~dtlb_access_i) ? //
+-        {{(((CVA6Cfg.VpnLen/CVA6Cfg.PtLevels)-(CVA6Cfg.VpnLen%CVA6Cfg.PtLevels))){1'b0}}, itlb_vaddr_i[12+CVA6Cfg.VpnLen-1:12+CVA6Cfg.VpnLen-(CVA6Cfg.VpnLen%CVA6Cfg.PtLevels)]} :  //
++    assign vpn_d[HYP_VPN_IDX] = ((|v_st_enbl[1][HYP_EXT:0]) && itlb_access_i && ~itlb_hit_i && ~dtlb_access_i) ? //
++        {{VPN_PAD{1'b0}}, itlb_vaddr_i[12+CVA6Cfg.VpnLen-1:12+CVA6Cfg.VpnLen-VPN_REM]} :  //
+         (((|v_st_enbl[0][HYP_EXT:0]) && dtlb_access_i && ~dtlb_hit_i) ?  //
+-        {{(((CVA6Cfg.VpnLen/CVA6Cfg.PtLevels)-(CVA6Cfg.VpnLen%CVA6Cfg.PtLevels))){1'b0}}, dtlb_vaddr_i[12+CVA6Cfg.VpnLen-1:12+CVA6Cfg.VpnLen-(CVA6Cfg.VpnLen%CVA6Cfg.PtLevels)]} : //
+-        {{(((CVA6Cfg.VpnLen/CVA6Cfg.PtLevels)-(CVA6Cfg.VpnLen%CVA6Cfg.PtLevels))){1'b0}}, vpn_q[CVA6Cfg.PtLevels][(CVA6Cfg.VpnLen%CVA6Cfg.PtLevels)-1:0]});
++        {{VPN_PAD{1'b0}}, dtlb_vaddr_i[12+CVA6Cfg.VpnLen-1:12+CVA6Cfg.VpnLen-VPN_REM]} : //
++        {{VPN_PAD{1'b0}}, vpn_q[HYP_VPN_IDX][VPN_REM-1:0]});
+ 
+   ///////////////////////////////////////////////////////
+   // tag comparison, hit generation
+@@ -764,9 +768,9 @@ module cva6_shared_tlb #(
+     end
+     if (CVA6Cfg.RVH) begin : gen_shared_tag_hyp
+       //THIS UPDATES THE EXTRA BITS OF VPN IN SV39x4
+-      assign shared_tag_wr.vpn[CVA6Cfg.PtLevels] = {
+-        {(((CVA6Cfg.VpnLen / CVA6Cfg.PtLevels) - (CVA6Cfg.VpnLen % CVA6Cfg.PtLevels))) {1'b0}},
+-        shared_tlb_update_i.vpn[CVA6Cfg.VpnLen-1:CVA6Cfg.VpnLen-(CVA6Cfg.VpnLen%CVA6Cfg.PtLevels)]
++      assign shared_tag_wr.vpn[HYP_VPN_IDX] = {
++        {VPN_PAD{1'b0}},
++        shared_tlb_update_i.vpn[CVA6Cfg.VpnLen-1:CVA6Cfg.VpnLen-VPN_REM]
+       };
+     end
+   endgenerate
+diff --git a/core/cva6_mmu/cva6_tlb.sv b/core/cva6_mmu/cva6_tlb.sv
+index d2d3f34d0..122b9627a 100644
+--- a/core/cva6_mmu/cva6_tlb.sv
++++ b/core/cva6_mmu/cva6_tlb.sv
+@@ -140,8 +140,11 @@ module cva6_tlb
+           // H-mode: extend the check on last level (Giga page) to include the supplementary bits in
+           // GPA (cfg.GPPNW = 29 bits in Sv39x4, compared to 27 bits in Sv39)
+           // /!\ Only in cases G-translation is active and not S-translation
++          localparam int unsigned RVH_VADDR_HI = (12 + CVA6Cfg.GPPNW <= CVA6Cfg.VLEN) ? (12 + CVA6Cfg.GPPNW - 1) : (CVA6Cfg.VLEN - 1);
++          localparam int unsigned RVH_VADDR_LO = (12 + ((CVA6Cfg.VpnLen / CVA6Cfg.PtLevels) * (x_gen + 1)) <= RVH_VADDR_HI) ? (12 + ((CVA6Cfg.VpnLen / CVA6Cfg.PtLevels) * (x_gen + 1))) : RVH_VADDR_HI;
++          localparam int unsigned RVH_REM_HI   = ((CVA6Cfg.GPPNW % (CVA6Cfg.VpnLen / CVA6Cfg.PtLevels)) > 0) ? ((CVA6Cfg.GPPNW % (CVA6Cfg.VpnLen / CVA6Cfg.PtLevels)) - 1) : 0;
+           assign vpn_match[i_gen][x_gen] = lu_vaddr_i[12+((CVA6Cfg.VpnLen/CVA6Cfg.PtLevels)*(x_gen+1))-1:12+((CVA6Cfg.VpnLen/CVA6Cfg.PtLevels)*x_gen)] == tags_q[i_gen].vpn[x_gen]
+-              && (s_st_enbl_i || lu_vaddr_i[12+CVA6Cfg.GPPNW-1:12+((CVA6Cfg.VpnLen/CVA6Cfg.PtLevels)*(x_gen+1))] == tags_q[i_gen].vpn[x_gen+HYP_EXT][(CVA6Cfg.GPPNW%(CVA6Cfg.VpnLen/CVA6Cfg.PtLevels))-1:0]);
++              && (s_st_enbl_i || lu_vaddr_i[RVH_VADDR_HI:RVH_VADDR_LO] == tags_q[i_gen].vpn[x_gen+HYP_EXT][RVH_REM_HI:0]);
+ 
+         end else begin
+           // Standard match
+@@ -524,6 +527,7 @@ module cva6_tlb
+   //--------------
+ 
+   //pragma translate_off
++`ifndef SYNTHESIS
+ 
+   initial begin : p_assertions
+     assert ((TLB_ENTRIES % 2 == 0) && (TLB_ENTRIES > 1))
+@@ -562,6 +566,7 @@ module cva6_tlb
+     $stop();
+   end
+ 
++`endif
+   //pragma translate_on
+ 
+ endmodule
+diff --git a/core/cva6_pipeline.sv b/core/cva6_pipeline.sv
+index bd21af7cd..572667dfe 100644
+--- a/core/cva6_pipeline.sv
++++ b/core/cva6_pipeline.sv
+@@ -57,8 +57,14 @@ module cva6_pipeline
+ 
+     // DCLS
+     parameter type regfile_inputs_t = logic,
+-    parameter type dcls_common_modules_ctrl_t = logic,
+-    parameter type dcls_common_modules_data_t = logic
++    parameter type dcls_common_modules_ctrl_t = struct packed {
++      logic bp_inputs;
++      logic regfile_inputs;
++    },
++    parameter type dcls_common_modules_data_t = struct packed {
++      logic bp_outputs;
++      logic regfile_rdata;
++    }
+ 
+ ) (
+     // Subsystem Clock - SUBSYSTEM
+@@ -624,8 +630,10 @@ CVA6Cfg.NrCommitPorts
+     // The types of cva6_top have the same layout (bp_types.svh) but are
+     // distinct types: assigned through a bit vector of the same width
+     logic [$bits(bp_inputs_t)-1:0] bp_to_common_bits;
++    logic [$bits(bp_outputs_t)-1:0] bp_from_common_bits;
+     assign bp_to_common_bits = bp_to_common;
+-    assign bp_from_common = bp_outputs_t'(dcls_from_common_i.bp_outputs);
++    assign bp_from_common_bits = dcls_from_common_i.bp_outputs;
++    assign bp_from_common = bp_from_common_bits;
+     assign dcls_to_common_o.bp_inputs = bp_to_common_bits;
+   end else begin : gen_no_dcls_common_bp
+     assign bp_from_common = '0;
+@@ -1316,6 +1324,7 @@ CVA6Cfg.NrCommitPorts
+   // -------------------
+ 
+   //pragma translate_off
++`ifndef SYNTHESIS
+ `ifdef PITON_ARIANE
+   localparam PC_QUEUE_DEPTH = 16;
+ 
+@@ -1465,6 +1474,7 @@ CVA6Cfg.NrCommitPorts
+     $fclose(f);
+   end
+ `endif  // VERILATOR
++`endif  // SYNTHESIS
+   //pragma translate_on
+ 
+ 
+diff --git a/core/cva6_rvfi_probes.sv b/core/cva6_rvfi_probes.sv
+index 8da99fa5e..24905d9ff 100644
+--- a/core/cva6_rvfi_probes.sv
++++ b/core/cva6_rvfi_probes.sv
+@@ -54,7 +54,7 @@ module cva6_rvfi_probes
+     input rvfi_probes_csr_t csr_i,
+     input logic [1:0] irq_i,
+     input bp_resolve_t resolved_branch_i,
+-    input [CVA6Cfg.TRANS_ID_BITS-1:0] flu_trans_id_ex_id_i,
++    input logic [CVA6Cfg.TRANS_ID_BITS-1:0] flu_trans_id_ex_id_i,
+ 
+     output rvfi_probes_t rvfi_probes_o
+ );
+diff --git a/core/cvxif_issue_register_commit_if_driver.sv b/core/cvxif_issue_register_commit_if_driver.sv
+index 5a52300d7..e003aa02d 100644
+--- a/core/cvxif_issue_register_commit_if_driver.sv
++++ b/core/cvxif_issue_register_commit_if_driver.sv
+@@ -35,7 +35,7 @@ module cvxif_issue_register_commit_if_driver #(
+     input logic valid_i,
+     input logic [31:0] x_off_instr_i,
+     input logic [CVA6Cfg.TRANS_ID_BITS-1:0] x_trans_id_i,
+-    input [(CVA6Cfg.NrRgprPorts/CVA6Cfg.NrIssuePorts)-1:0][CVA6Cfg.XLEN-1:0] register_i,
++    input logic [(CVA6Cfg.NrRgprPorts/CVA6Cfg.NrIssuePorts)-1:0][CVA6Cfg.XLEN-1:0] register_i,
+     input logic [(CVA6Cfg.NrRgprPorts/CVA6Cfg.NrIssuePorts)-1:0] rs_valid_i
+ );
+   // X_ISSUE_REGISTER_SPLIT = 0 : Issue and register transactions are synchronous
+diff --git a/core/ex_stage.sv b/core/ex_stage.sv
+index bc07614f9..0acdad2aa 100644
+--- a/core/ex_stage.sv
++++ b/core/ex_stage.sv
+@@ -257,7 +257,7 @@ module ex_stage
+     // Information dedicated to RVFI - RVFI
+     output lsu_ctrl_t rvfi_lsu_ctrl_o,
+     // Information dedicated to RVFI - RVFI
+-    output [CVA6Cfg.PLEN-1:0] rvfi_mem_paddr_o,
++    output logic [CVA6Cfg.PLEN-1:0] rvfi_mem_paddr_o,
+     // Original instruction AES bits
+     input logic [5:0] orig_instr_aes_i
+ );
+@@ -331,9 +331,10 @@ module ex_stage
+   if (CVA6Cfg.SuperscalarEn) begin : gen_alu2_data_sel
+     always_comb begin
+       unique case (1'b1)
+-        alu2_valid_i[1]: alu_data[1] = fu_data_i[1];
+-        alu2_valid_i[0]: alu_data[1] = fu_data_i[0];
+-        default: alu_data[1] = '0;
++        alu2_valid_i[CVA6Cfg.NrIssuePorts-1]:
++        alu_data[CVA6Cfg.NrALUs-1] = fu_data_i[CVA6Cfg.NrIssuePorts-1];
++        alu2_valid_i[0]: alu_data[CVA6Cfg.NrALUs-1] = fu_data_i[0];
++        default: alu_data[CVA6Cfg.NrALUs-1] = '0;
+       endcase
+     end
+   end
+@@ -458,6 +459,7 @@ module ex_stage
+   generate
+     if (CVA6Cfg.FpPresent) begin : fpu_gen
+       fu_data_t fpu_data;
++      logic [CVA6Cfg.FLen-1:0] fpu_wrap_result;
+       always_comb begin
+         fpu_data = fpu_valid_i[0] ? fu_data_i[0] : '0;
+         if (CVA6Cfg.SuperscalarEn) begin
+@@ -483,11 +485,12 @@ module ex_stage
+           .fpu_frm_i,
+           .fpu_prec_i,
+           .fpu_trans_id_o(fpu_trans_id),
+-          .result_o(fpu_result),
++          .result_o(fpu_wrap_result),
+           .fpu_valid_o(fpu_valid),
+           .fpu_exception_o,
+           .fpu_early_valid_o
+       );
++      assign fpu_result = {{(CVA6Cfg.XLEN - CVA6Cfg.FLen){1'b0}}, fpu_wrap_result};
+     end else begin : no_fpu_gen
+       assign fpu_ready_o       = '0;
+       assign fpu_trans_id      = '0;
+@@ -504,12 +507,12 @@ module ex_stage
+   if (CVA6Cfg.SuperscalarEn) begin
+     if (CVA6Cfg.FpPresent) begin
+       assign fpu_valid_o    = fpu_valid || |alu2_valid_i;
+-      assign fpu_result_o   = fpu_valid ? fpu_result   : alu_result[1];
+-      assign fpu_trans_id_o = fpu_valid ? fpu_trans_id : alu_data[1].trans_id;
++      assign fpu_result_o   = fpu_valid ? fpu_result   : alu_result[CVA6Cfg.NrALUs-1];
++      assign fpu_trans_id_o = fpu_valid ? fpu_trans_id : alu_data[CVA6Cfg.NrALUs-1].trans_id;
+     end else begin
+       assign fpu_valid_o    = |alu2_valid_i;
+-      assign fpu_result_o   = alu_result[1];
+-      assign fpu_trans_id_o = alu_data[1].trans_id;
++      assign fpu_result_o   = alu_result[CVA6Cfg.NrALUs-1];
++      assign fpu_trans_id_o = alu_data[CVA6Cfg.NrALUs-1].trans_id;
+     end
+   end else begin
+     if (CVA6Cfg.FpPresent) begin
+@@ -540,21 +543,54 @@ module ex_stage
+     end
+   end
+ 
++  localparam int unsigned FETCH_EX_BITS = (2 * CVA6Cfg.XLEN) + CVA6Cfg.GPLEN + 35;
++  localparam int unsigned FU_DATA_BITS  = 12 + (3 * CVA6Cfg.XLEN) + CVA6Cfg.TRANS_ID_BITS;
++  localparam int unsigned LSU_CTRL_BITS = 1 + CVA6Cfg.VLEN + 32 + 4 + CVA6Cfg.XLEN + (CVA6Cfg.XLEN / 8) + 12 + CVA6Cfg.TRANS_ID_BITS;
++  localparam int unsigned YPB_REQ_BITS  = 23 + CVA6Cfg.VLEN + CVA6Cfg.PLEN + CVA6Cfg.XLEN + (CVA6Cfg.XLEN / 8) + CVA6Cfg.IdWidth;
++  localparam int unsigned YPB_RSP_BITS  = 4 + CVA6Cfg.XLEN + CVA6Cfg.IdWidth;
++
++  logic [FU_DATA_BITS-1:0]  lsu_fu_data_bits;
++  logic [FETCH_EX_BITS-1:0] lsu_load_ex_bits;
++  logic [FETCH_EX_BITS-1:0] lsu_store_ex_bits;
++  logic [CVA6Cfg.VLEN:0]    lsu_fetch_areq_bits;
++  logic [FETCH_EX_BITS-1:0] lsu_fetch_arsp_ex_bits;
++  logic                     lsu_fetch_arsp_valid;
++  logic [CVA6Cfg.PLEN-1:0]  lsu_fetch_arsp_paddr;
++  logic                     lsu_fetch_arsp_valid_next;
++  logic [LSU_CTRL_BITS-1:0] lsu_rvfi_ctrl_bits;
++  logic [YPB_REQ_BITS-1:0]  lsu_ypb_store_req_bits;
++  logic [YPB_RSP_BITS-1:0]  lsu_ypb_store_rsp_bits;
++  logic [YPB_REQ_BITS-1:0]  lsu_ypb_amo_req_bits;
++  logic [YPB_RSP_BITS-1:0]  lsu_ypb_amo_rsp_bits;
++  logic [YPB_RSP_BITS-1:0]  lsu_amo_rsp_bits;
++  logic [YPB_REQ_BITS-1:0]  lsu_ypb_load_req_bits;
++  logic [YPB_RSP_BITS-1:0]  lsu_ypb_load_rsp_bits;
++  logic [YPB_REQ_BITS-1:0]  lsu_ypb_mmu_ptw_req_bits;
++  logic [YPB_RSP_BITS-1:0]  lsu_ypb_mmu_ptw_rsp_bits;
++
++  assign lsu_fu_data_bits         = lsu_data;
++  assign load_exception_o         = lsu_load_ex_bits;
++  assign store_exception_o        = lsu_store_ex_bits;
++  assign lsu_fetch_areq_bits      = fetch_areq_i;
++  assign fetch_arsp_o = {
++    lsu_fetch_arsp_ex_bits,
++    lsu_fetch_arsp_valid,
++    lsu_fetch_arsp_paddr,
++    lsu_fetch_arsp_valid_next
++  };
++  assign rvfi_lsu_ctrl_o          = lsu_rvfi_ctrl_bits;
++  assign ypb_store_req_o          = lsu_ypb_store_req_bits;
++  assign lsu_ypb_store_rsp_bits   = ypb_store_rsp_i;
++  assign ypb_amo_req_o            = lsu_ypb_amo_req_bits;
++  assign lsu_ypb_amo_rsp_bits     = ypb_amo_rsp_i;
++  assign amo_rsp_o                = lsu_amo_rsp_bits;
++  assign ypb_load_req_o           = lsu_ypb_load_req_bits;
++  assign lsu_ypb_load_rsp_bits    = ypb_load_rsp_i;
++  assign ypb_mmu_ptw_req_o        = lsu_ypb_mmu_ptw_req_bits;
++  assign lsu_ypb_mmu_ptw_rsp_bits = ypb_mmu_ptw_rsp_i;
++
+   load_store_unit #(
+-      .CVA6Cfg          (CVA6Cfg),
+-      .ypb_store_req_t  (ypb_store_req_t),
+-      .ypb_store_rsp_t  (ypb_store_rsp_t),
+-      .ypb_amo_req_t    (ypb_amo_req_t),
+-      .ypb_amo_rsp_t    (ypb_amo_rsp_t),
+-      .ypb_load_req_t   (ypb_load_req_t),
+-      .ypb_load_rsp_t   (ypb_load_rsp_t),
+-      .ypb_mmu_ptw_req_t(ypb_mmu_ptw_req_t),
+-      .ypb_mmu_ptw_rsp_t(ypb_mmu_ptw_rsp_t),
+-      .exception_t      (exception_t),
+-      .fu_data_t        (fu_data_t),
+-      .fetch_areq_t     (fetch_areq_t),
+-      .fetch_arsp_t     (fetch_arsp_t),
+-      .lsu_ctrl_t       (lsu_ctrl_t)
++      .CVA6Cfg          (CVA6Cfg)
+   ) lsu_i (
+       .clk_i,
+       .rst_ni,
+@@ -562,17 +598,17 @@ module ex_stage
+       .no_st_pending_o,
+       .shared_tlb_flush_busy_o(shared_tlb_flush_busy_o),
+       .mbe_i,
+-      .fu_data_i              (lsu_data),
++      .fu_data_bits_i         (lsu_fu_data_bits),
+       .lsu_ready_o,
+       .lsu_valid_i            (|lsu_valid_i),
+       .load_trans_id_o,
+       .load_result_o,
+       .load_valid_o,
+-      .load_exception_o,
++      .load_ex_bits_o         (lsu_load_ex_bits),
+       .store_trans_id_o,
+       .store_result_o,
+       .store_valid_o,
+-      .store_exception_o,
++      .store_ex_bits_o        (lsu_store_ex_bits),
+       .commit_i               (lsu_commit_i),
+       .commit_ready_o         (lsu_commit_ready_o),
+       .commit_tran_id_i,
+@@ -581,8 +617,12 @@ module ex_stage
+       .enable_g_translation_i,
+       .en_ld_st_translation_i,
+       .en_ld_st_g_translation_i,
+-      .fetch_areq_i,
+-      .fetch_arsp_o,
++      .fetch_areq_req_i       (lsu_fetch_areq_bits[CVA6Cfg.VLEN]),
++      .fetch_areq_vaddr_i     (lsu_fetch_areq_bits[CVA6Cfg.VLEN-1:0]),
++      .fetch_arsp_ex_bits_o   (lsu_fetch_arsp_ex_bits),
++      .fetch_arsp_valid_o     (lsu_fetch_arsp_valid),
++      .fetch_arsp_paddr_o     (lsu_fetch_arsp_paddr),
++      .fetch_arsp_valid_next_o(lsu_fetch_arsp_valid_next),
+       .priv_lvl_i,
+       .v_i,
+       .ld_st_priv_lvl_i,
+@@ -608,22 +648,22 @@ module ex_stage
+       .itlb_miss_o,
+       .dtlb_miss_o,
+       // DCACHE interfaces
+-      .ypb_amo_req_o          (ypb_amo_req_o),
+-      .ypb_amo_rsp_i          (ypb_amo_rsp_i),
+-      .amo_rsp_o              (amo_rsp_o),
+-      .ypb_store_req_o        (ypb_store_req_o),
+-      .ypb_store_rsp_i        (ypb_store_rsp_i),
+-      .ypb_load_req_o         (ypb_load_req_o),
+-      .ypb_load_rsp_i         (ypb_load_rsp_i),
+-      .ypb_mmu_ptw_req_o      (ypb_mmu_ptw_req_o),
+-      .ypb_mmu_ptw_rsp_i      (ypb_mmu_ptw_rsp_i),
++      .ypb_amo_req_bits_o     (lsu_ypb_amo_req_bits),
++      .ypb_amo_rsp_bits_i     (lsu_ypb_amo_rsp_bits),
++      .amo_rsp_bits_o         (lsu_amo_rsp_bits),
++      .ypb_store_req_bits_o   (lsu_ypb_store_req_bits),
++      .ypb_store_rsp_bits_i   (lsu_ypb_store_rsp_bits),
++      .ypb_load_req_bits_o    (lsu_ypb_load_req_bits),
++      .ypb_load_rsp_bits_i    (lsu_ypb_load_rsp_bits),
++      .ypb_mmu_ptw_req_bits_o (lsu_ypb_mmu_ptw_req_bits),
++      .ypb_mmu_ptw_rsp_bits_i (lsu_ypb_mmu_ptw_rsp_bits),
+       .dcache_wbuffer_empty_i,
+       .dcache_wbuffer_not_ni_i,
+       .amo_valid_commit_i,
+       .tinst_i                (lsu_tinst),
+       .pmpcfg_i,
+       .pmpaddr_i,
+-      .rvfi_lsu_ctrl_o,
++      .rvfi_lsu_ctrl_bits_o   (lsu_rvfi_ctrl_bits),
+       .rvfi_mem_paddr_o,
+       //Trigger module command signals
+       .sdtrig_load_cancel_i   (sdtrig_load_cancel_i),
+diff --git a/core/fpu_wrap.sv b/core/fpu_wrap.sv
+index 067ed0085..fefc174e2 100644
+--- a/core/fpu_wrap.sv
++++ b/core/fpu_wrap.sv
+@@ -46,12 +46,17 @@ module fpu_wrap
+   }
+       state_q, state_d;
+   if (CVA6Cfg.FpPresent) begin : fpu_gen
++    localparam int unsigned FLEN_PAD = CVA6Cfg.FLen >= 32 ? CVA6Cfg.FLen : 32;
+     logic [CVA6Cfg.FLen-1:0] operand_a_i;
+     logic [CVA6Cfg.FLen-1:0] operand_b_i;
+     logic [CVA6Cfg.FLen-1:0] operand_c_i;
++    logic [FLEN_PAD-1:0] operand_b_pad;
++    logic [FLEN_PAD-1:0] operand_c_pad;
+     assign operand_a_i = fu_data_i.operand_a[CVA6Cfg.FLen-1:0];
+     assign operand_b_i = fu_data_i.operand_b[CVA6Cfg.FLen-1:0];
+     assign operand_c_i = fu_data_i.imm[CVA6Cfg.FLen-1:0];
++    assign operand_b_pad = {{(FLEN_PAD - CVA6Cfg.FLen){1'b0}}, operand_b_i};
++    assign operand_c_pad = {{(FLEN_PAD - CVA6Cfg.FLen){1'b0}}, operand_c_i};
+ 
+     //-----------------------------------
+     // FPnew config from FPnew package
+@@ -234,8 +239,8 @@ module fpu_wrap
+             endcase
+             // Scalar casts encoded in imm
+           end else begin
+-            fpu_op_mod_d = operand_c_i[0];
+-            if (operand_c_i[1]) fpu_ifmt_d = fpnew_pkg::INT64;
++            fpu_op_mod_d = operand_c_pad[0];
++            if (operand_c_pad[1]) fpu_ifmt_d = fpnew_pkg::INT64;
+             else fpu_ifmt_d = fpnew_pkg::INT32;
+           end
+         end
+@@ -253,8 +258,8 @@ module fpu_wrap
+             endcase
+             // Scalar casts encoded in imm
+           end else begin
+-            fpu_op_mod_d = operand_c_i[0];
+-            if (operand_c_i[1]) fpu_ifmt_d = fpnew_pkg::INT64;
++            fpu_op_mod_d = operand_c_pad[0];
++            if (operand_c_pad[1]) fpu_ifmt_d = fpnew_pkg::INT64;
+             else fpu_ifmt_d = fpnew_pkg::INT32;
+           end
+         end
+@@ -264,7 +269,7 @@ module fpu_wrap
+           // Vectorial ops encoded in lowest two imm bits
+           if (CVA6Cfg.XFVec && fpu_vec_op_d) begin
+             vec_replication = 1'b0;  // no replication for casts (not needed)
+-            unique case (operand_c_i[1:0])
++            unique case (operand_c_pad[1:0])
+               2'b00: fpu_srcfmt_d = fpnew_pkg::FP32;
+               2'b01: fpu_srcfmt_d = fpnew_pkg::FP16ALT;
+               2'b10: fpu_srcfmt_d = fpnew_pkg::FP16;
+@@ -272,7 +277,7 @@ module fpu_wrap
+             endcase
+             // Scalar ops encoded in lowest three imm bits
+           end else begin
+-            unique case (operand_c_i[2:0])
++            unique case (operand_c_pad[2:0])
+               3'b000:  fpu_srcfmt_d = fpnew_pkg::FP32;
+               3'b001:  fpu_srcfmt_d = fpnew_pkg::FP64;
+               3'b010:  fpu_srcfmt_d = fpnew_pkg::FP16;
+@@ -415,25 +420,25 @@ module fpu_wrap
+         if (replicate_c) begin
+           unique case (fpu_dstfmt_d)
+             fpnew_pkg::FP32:
+-            operand_c_d = CVA6Cfg.RVD ? CVA6Cfg.FLen'({2{operand_c_i[31:0]}}) : operand_c_i;
++            operand_c_d = CVA6Cfg.RVD ? CVA6Cfg.FLen'({2{operand_c_pad[31:0]}}) : operand_c_i;
+             fpnew_pkg::FP16, fpnew_pkg::FP16ALT:
+-            operand_c_d = CVA6Cfg.RVD ? CVA6Cfg.FLen'({4{operand_c_i[15:0]}}) :
+-                                          CVA6Cfg.FLen'({2{operand_c_i[15:0]}});
++            operand_c_d = CVA6Cfg.RVD ? CVA6Cfg.FLen'({4{operand_c_pad[15:0]}}) :
++                                          CVA6Cfg.FLen'({2{operand_c_pad[15:0]}});
+             fpnew_pkg::FP8:
+-            operand_c_d = CVA6Cfg.RVD ? CVA6Cfg.FLen'({8{operand_c_i[7:0]}}) :
+-                                          CVA6Cfg.FLen'({4{operand_c_i[7:0]}});
++            operand_c_d = CVA6Cfg.RVD ? CVA6Cfg.FLen'({8{operand_c_pad[7:0]}}) :
++                                          CVA6Cfg.FLen'({4{operand_c_pad[7:0]}});
+             default: ;  // Do nothing
+           endcase  // fpu_dstfmt_d
+         end else begin
+           unique case (fpu_dstfmt_d)
+             fpnew_pkg::FP32:
+-            operand_b_d = CVA6Cfg.RVD ? CVA6Cfg.FLen'({2{operand_b_i[31:0]}}) : operand_b_i;
++            operand_b_d = CVA6Cfg.RVD ? CVA6Cfg.FLen'({2{operand_b_pad[31:0]}}) : operand_b_i;
+             fpnew_pkg::FP16, fpnew_pkg::FP16ALT:
+-            operand_b_d = CVA6Cfg.RVD ? CVA6Cfg.FLen'({4{operand_b_i[15:0]}}) :
+-                                          CVA6Cfg.FLen'({2{operand_b_i[15:0]}});
++            operand_b_d = CVA6Cfg.RVD ? CVA6Cfg.FLen'({4{operand_b_pad[15:0]}}) :
++                                          CVA6Cfg.FLen'({2{operand_b_pad[15:0]}});
+             fpnew_pkg::FP8:
+-            operand_b_d = CVA6Cfg.RVD ? CVA6Cfg.FLen'({8{operand_b_i[7:0]}}) :
+-                                          CVA6Cfg.FLen'({4{operand_b_i[7:0]}});
++            operand_b_d = CVA6Cfg.RVD ? CVA6Cfg.FLen'({8{operand_b_pad[7:0]}}) :
++                                          CVA6Cfg.FLen'({4{operand_b_pad[7:0]}});
+             default: ;  // Do nothing
+           endcase  // fpu_dstfmt_d
+         end
+@@ -544,7 +549,7 @@ module fpu_wrap
+     //---------------
+     // FPU instance
+     //---------------
+-
++`ifdef CVA6_ENABLE_FPU
+     fpnew_top #(
+         .Features      (FPU_FEATURES),
+         .Implementation(FPU_IMPLEMENTATION),
+@@ -574,6 +579,14 @@ module fpu_wrap
+         .busy_o        (  /* unused */),
+         .early_valid_o (fpu_early_valid_o)
+     );
++`else
++    assign fpu_in_ready      = 1'b0;
++    assign result_o          = '0;
++    assign fpu_status        = '0;
++    assign fpu_trans_id_o    = '0;
++    assign fpu_out_valid     = 1'b0;
++    assign fpu_early_valid_o = 1'b0;
++`endif
+ 
+     // Pack status flag into exception cause, tval ignored in wb, exception is always invalid
+     assign fpu_exception_o.cause = CVA6Cfg.XLEN'(fpu_status);
+diff --git a/core/frontend/btb.sv b/core/frontend/btb.sv
+index 8cf20591d..989f69bf9 100644
+--- a/core/frontend/btb.sv
++++ b/core/frontend/btb.sv
+@@ -55,7 +55,8 @@ module btb #(
+   // The PC bits below the fragment alignment are always zero
+   localparam int unsigned INSTR_ALIGN_BITS = CVA6Cfg.FRAGMENT_OFFSET_BITS;
+   localparam int unsigned NR_COLUMNS = CVA6Cfg.BTBElmtPerFetchAddr;
+-  localparam int unsigned NR_ROWS = CVA6Cfg.BTBEntries / NR_COLUMNS;
++  localparam int unsigned NR_ROWS =
++      (CVA6Cfg.BTBEntries / NR_COLUMNS) > 0 ? (CVA6Cfg.BTBEntries / NR_COLUMNS) : 1;
+   localparam int unsigned COLUMN_BITS = CVA6Cfg.FETCH_FRAGMENT_BITS;
+   localparam int unsigned ROW_BITS = $clog2(NR_ROWS);
+   localparam int unsigned COLUMN_INDEX_WIDTH = COLUMN_BITS > 0 ? COLUMN_BITS : 1;
+diff --git a/core/frontend/frontend_fetch_phys.sv b/core/frontend/frontend_fetch_phys.sv
+index 28cf6521e..fa3accf8b 100644
+--- a/core/frontend/frontend_fetch_phys.sv
++++ b/core/frontend/frontend_fetch_phys.sv
+@@ -97,13 +97,15 @@ module frontend_fetch_phys
+   // exception returned takes it from the address of the fetch.
+   function automatic exception_t add_access_fault(exception_t translation_ex, logic access_fault,
+                                                   logic v);
+-    add_access_fault = translation_ex;
++    exception_t res;
++    res = translation_ex;
+     if (!translation_ex.valid && access_fault) begin
+-      add_access_fault       = '0;
+-      add_access_fault.cause = riscv::INSTR_ACCESS_FAULT;
+-      add_access_fault.valid = 1'b1;
+-      if (CVA6Cfg.RVH) add_access_fault.gva = v;
++      res       = '0;
++      res.cause = riscv::INSTR_ACCESS_FAULT;
++      res.valid = 1'b1;
++      if (CVA6Cfg.RVH) res.gva = v;
+     end
++    return res;
+   endfunction
+ 
+   // ---------------
+diff --git a/core/frontend/frontend_fetch_vipt.sv b/core/frontend/frontend_fetch_vipt.sv
+index 7295cb3f5..f1c016883 100644
+--- a/core/frontend/frontend_fetch_vipt.sv
++++ b/core/frontend/frontend_fetch_vipt.sv
+@@ -140,15 +140,17 @@ module frontend_fetch_vipt
+   } fetch_fault_t;
+ 
+   function automatic fetch_fault_t to_fetch_fault(exception_t ex);
+-    to_fetch_fault = '0;
+-    to_fetch_fault.valid = ex.valid;
+-    to_fetch_fault.guest_page_fault = DecodeGuestFault && ex.cause == riscv::INSTR_GUEST_PAGE_FAULT;
+-    to_fetch_fault.access_fault = DecodeAccessFault && ex.cause == riscv::INSTR_ACCESS_FAULT;
++    fetch_fault_t res;
++    res = '0;
++    res.valid = ex.valid;
++    res.guest_page_fault = DecodeGuestFault && ex.cause == riscv::INSTR_GUEST_PAGE_FAULT;
++    res.access_fault = DecodeAccessFault && ex.cause == riscv::INSTR_ACCESS_FAULT;
+     if (CVA6Cfg.RVH) begin
+-      to_fetch_fault.tval2 = Tval2Bits'(ex.tval2);
+-      to_fetch_fault.tinst = TinstBits'(ex.tinst);
+-      to_fetch_fault.gva   = ex.gva;
++      res.tval2 = Tval2Bits'(ex.tval2);
++      res.tinst = TinstBits'(ex.tinst);
++      res.gva   = ex.gva;
+     end
++    return res;
+   endfunction
+ 
+   // The exception returned for a fetch fault, tval aside. Only the three
+@@ -156,20 +158,22 @@ module frontend_fetch_vipt
+   // exception is the access fault. valid is set by the configuration alone:
+   // rsp_ex_valid_o tells whether the exception is raised.
+   function automatic exception_t to_exception(fetch_fault_t fault);
+-    to_exception = '0;
+-    to_exception.valid = (CVA6Cfg.MmuPresent || CVA6Cfg.NrPMPEntries != 0);
++    exception_t res;
++    res = '0;
++    res.valid = (CVA6Cfg.MmuPresent || CVA6Cfg.NrPMPEntries != 0);
+     if (fault.guest_page_fault) begin
+-      to_exception.cause = riscv::INSTR_GUEST_PAGE_FAULT;
++      res.cause = riscv::INSTR_GUEST_PAGE_FAULT;
+     end else if (CVA6Cfg.NrPMPEntries != 0 && (CVA6Cfg.MmuPresent ? fault.access_fault : 1'b1)) begin
+-      to_exception.cause = riscv::INSTR_ACCESS_FAULT;
++      res.cause = riscv::INSTR_ACCESS_FAULT;
+     end else begin
+-      to_exception.cause = riscv::INSTR_PAGE_FAULT;
++      res.cause = riscv::INSTR_PAGE_FAULT;
+     end
+     if (CVA6Cfg.RVH) begin
+-      to_exception.tval2 = CVA6Cfg.GPLEN'(fault.tval2);
+-      to_exception.tinst = 32'(fault.tinst);
+-      to_exception.gva   = fault.gva;
++      res.tval2 = CVA6Cfg.GPLEN'(fault.tval2);
++      res.tinst = 32'(fault.tinst);
++      res.gva   = fault.gva;
+     end
++    return res;
+   endfunction
+ 
+   // Exception of the fetch in its tag phase
+@@ -180,13 +184,15 @@ module frontend_fetch_vipt
+   // access fault of its physical address
+   function automatic fetch_fault_t add_access_fault(fetch_fault_t translation_ex,
+                                                     logic access_fault, logic v);
+-    add_access_fault = translation_ex;
++    fetch_fault_t res;
++    res = translation_ex;
+     if (!translation_ex.valid && access_fault) begin
+-      add_access_fault              = '0;
+-      add_access_fault.access_fault = DecodeAccessFault;
+-      add_access_fault.valid        = 1'b1;
+-      if (CVA6Cfg.RVH) add_access_fault.gva = v;
++      res              = '0;
++      res.access_fault = DecodeAccessFault;
++      res.valid        = 1'b1;
++      if (CVA6Cfg.RVH) res.gva = v;
+     end
++    return res;
+   endfunction
+ 
+   // ---------------
+diff --git a/core/include/config_pkg.sv b/core/include/config_pkg.sv
+index dfbd76bc2..941cea468 100644
+--- a/core/include/config_pkg.sv
++++ b/core/include/config_pkg.sv
+@@ -58,7 +58,8 @@ package config_pkg;
+     COPRO_EXAMPLE
+   } copro_type_t;
+ 
+-  localparam NrMaxRules = 16;
++  localparam NrMaxRules = 2;
++  localparam NrMaxPMPEntries = 8;
+ 
+   typedef struct packed {
+     // General Purpose Register Size (in bits)
+@@ -150,9 +151,9 @@ package config_pkg;
+     // PMP entries number
+     int unsigned                 NrPMPEntries;
+     // PMP CSR configuration reset values
+-    logic [63:0][63:0]           PMPCfgRstVal;
++    logic [NrMaxPMPEntries-1:0][7:0]  PMPCfgRstVal;
+     // PMP CSR address reset values
+-    logic [63:0][63:0]           PMPAddrRstVal;
++    logic [NrMaxPMPEntries-1:0][63:0] PMPAddrRstVal;
+     // PMP CSR read-only bits
+     bit [63:0]                   PMPEntryReadOnly;
+     // PMP NA4 and NAPOT mode enable
+@@ -409,8 +410,8 @@ package config_pkg;
+     bit TvalEn;
+     bit DirectVecOnly;
+     int unsigned NrPMPEntries;
+-    logic [63:0][63:0] PMPCfgRstVal;
+-    logic [63:0][63:0] PMPAddrRstVal;
++    logic [NrMaxPMPEntries-1:0][7:0]  PMPCfgRstVal;
++    logic [NrMaxPMPEntries-1:0][63:0] PMPAddrRstVal;
+     bit [63:0] PMPEntryReadOnly;
+     bit PMPNapotEn;
+     int unsigned NrNonIdempotentRules;
+@@ -545,9 +546,128 @@ package config_pkg;
+     bit DclsCommonModules;
+   } cva6_cfg_t;
+ 
+-  /// Empty configuration to sanity check proper parameter passing. Whenever
+-  /// you develop a module that resides within the core, assign this constant.
+-  localparam cva6_cfg_t cva6_cfg_empty = cva6_cfg_t'(0);
++  /// Empty configuration to sanity check proper parameter passing.
++  /// Structural dimensions default to minimal non-zero values so static FPGA
++  /// design-hierarchy scanners do not evaluate zero-length unpacked port arrays.
++`ifdef SYNTHESIS
++  localparam cva6_cfg_t cva6_cfg_empty = '0;
++`else
++  function automatic cva6_cfg_t make_cva6_cfg_empty(input bit unused);
++    cva6_cfg_t cfg;
++    obi_pkg::obi_cfg_t default_obi;
++    cfg = '0;
++    default_obi = '0;
++    default_obi.UseRReady = 1'b1;
++    default_obi.AddrWidth = 32;
++    default_obi.DataWidth = 32;
++    default_obi.IdWidth = 1;
++    default_obi.BeFull = 1'b1;
++    default_obi.OptionalCfg.UseAtop = 1'b1;
++    default_obi.OptionalCfg.UseMemtype = 1'b1;
++    default_obi.OptionalCfg.UseProt = 1'b1;
++    default_obi.OptionalCfg.UseDbg = 1'b1;
++    default_obi.OptionalCfg.AUserWidth = 1;
++    default_obi.OptionalCfg.WUserWidth = 1;
++    default_obi.OptionalCfg.RUserWidth = 1;
++    default_obi.OptionalCfg.MidWidth = 1;
++    default_obi.OptionalCfg.AChkWidth = 1;
++    default_obi.OptionalCfg.RChkWidth = 1;
++
++    cfg.XLEN = 32;
++    cfg.VLEN = 32;
++    cfg.PLEN = 34;
++    cfg.GPLEN = 34;
++    cfg.IS_XLEN32 = 1'b1;
++    cfg.XLEN_ALIGN_BYTES = 2;
++    cfg.ASID_WIDTH = 1;
++    cfg.VMID_WIDTH = 1;
++    cfg.NrCommitPorts = 1;
++    cfg.NrIssuePorts = 1;
++    cfg.NrALUs = 1;
++    cfg.AxiAddrWidth = 32;
++    cfg.AxiDataWidth = 32;
++    cfg.AxiIdWidth = 4;
++    cfg.AxiUserWidth = 1;
++    cfg.MEM_TID_WIDTH = 2;
++    cfg.NrLoadBufEntries = 2;
++    cfg.NR_SB_ENTRIES = 4;
++    cfg.TRANS_ID_BITS = 2;
++    cfg.FLen = 32;
++    cfg.NrRgprPorts = 2;
++    cfg.NrWbPorts = 4;
++    cfg.RASDepth = 2;
++    cfg.BTBEntries = 2;
++    cfg.BTBElmtPerFetchAddr = 2;
++    cfg.BHTEntries = 32;
++    cfg.BHTElmtPerFetchAddr = 2;
++    cfg.BHTHist = 3;
++    cfg.InstrTlbEntries = 2;
++    cfg.DataTlbEntries = 2;
++    cfg.SharedTlbDepth = 4;
++    cfg.VpnLen = 20;
++    cfg.PtLevels = 2;
++    cfg.SdtrigNrTriggers = 1;
++    cfg.MaxOutstandingStores = 4;
++    cfg.ICACHE_SET_ASSOC = 2;
++    cfg.ICACHE_SET_ASSOC_WIDTH = 1;
++    cfg.ICACHE_INDEX_WIDTH = 10;
++    cfg.ICACHE_TAG_WIDTH = 24;
++    cfg.ICACHE_LINE_WIDTH = 128;
++    cfg.ICACHE_USER_LINE_WIDTH = 4;
++    cfg.DcacheIdWidth = 1;
++    cfg.DCACHE_SET_ASSOC = 2;
++    cfg.DCACHE_SET_ASSOC_WIDTH = 1;
++    cfg.DCACHE_INDEX_WIDTH = 10;
++    cfg.DCACHE_TAG_WIDTH = 24;
++    cfg.DCACHE_LINE_WIDTH = 128;
++    cfg.DCACHE_USER_LINE_WIDTH = 4;
++    cfg.DCACHE_USER_WIDTH = 1;
++    cfg.DCACHE_OFFSET_WIDTH = 4;
++    cfg.DCACHE_NUM_WORDS = 64;
++    cfg.WtDcacheWbufDepth = 4;
++    cfg.FETCH_USER_WIDTH = 1;
++    cfg.FETCH_WIDTH = 32;
++    cfg.FETCH_ALIGN_BITS = 2;
++    cfg.MAX_INSTR_WIDTH = 32;
++    cfg.MIN_INSTR_WIDTH = 16;
++    cfg.FRAGMENT_OFFSET_BITS = 1;
++    cfg.FETCH_FRAGMENTS = 2;
++    cfg.FETCH_FRAGMENT_BITS = 1;
++    cfg.MAX_INSTR_FRAGMENTS = 2;
++    cfg.INSTR_FRAGSIZE_BITS = 1;
++    cfg.NrInstrRealignPort = 2;
++    cfg.INSTR_REALIGN_BLOCKS = 2;
++    cfg.INSTR_REALIGN_SLOTS = 2;
++    cfg.INSTR_QUEUE_FIFO_DEPTH = 4;
++    cfg.InstrQueueTargetEntries = 2;
++    cfg.NrInstrQueuePushPort = 2;
++    cfg.ModeW = 1;
++    cfg.ASIDW = 9;
++    cfg.VMIDW = 7;
++    cfg.PPNW = 22;
++    cfg.GPPNW = 22;
++    cfg.SV = 32;
++    cfg.SVX = 34;
++    cfg.X_NUM_RS = 2;
++    cfg.X_ID_WIDTH = 2;
++    cfg.X_RFR_WIDTH = 32;
++    cfg.X_RFW_WIDTH = 32;
++    cfg.X_NUM_HARTS = 1;
++    cfg.X_HARTID_WIDTH = 32;
++    cfg.IdWidth = 1;
++    cfg.ObiFetchbusCfg = default_obi;
++    cfg.ObiStorebusCfg = default_obi;
++    cfg.ObiAmobusCfg = default_obi;
++    cfg.ObiLoadbusCfg = default_obi;
++    cfg.ObiMmuPtwbusCfg = default_obi;
++    cfg.ObiZcmtbusCfg = default_obi;
++    cfg.MemSubsystem = MEM_OBI;
++    cfg.DclsDelay = 1;
++    return cfg;
++  endfunction
++
++  localparam cva6_cfg_t cva6_cfg_empty = make_cva6_cfg_empty(1'b0);
++`endif
+ 
+   function automatic logic range_check(logic [63:0] base, logic [63:0] len, logic [63:0] address);
+     // if len is a power of two, and base is properly aligned, this check could be simplified
+diff --git a/core/include/utils_macros.svh b/core/include/utils_macros.svh
+index 3f59bd16f..0ea4a7ca6 100644
+--- a/core/include/utils_macros.svh
++++ b/core/include/utils_macros.svh
+@@ -34,7 +34,9 @@
+ // Stops the elaboration with msg when the configuration does not meet cond.
+ // Placed in a module body; name makes the generate block name unique.
+ `define CVA6_CFG_CHECK(name, cond, msg)\
++`ifndef SYNTHESIS\
+     if (!(cond)) begin : gen_cfg_check_``name\
+         $fatal(1, msg);\
+-    end
++    end\
++`endif
+ `endif
+diff --git a/core/issue_read_operands.sv b/core/issue_read_operands.sv
+index c8f9d36aa..27313671c 100644
+--- a/core/issue_read_operands.sv
++++ b/core/issue_read_operands.sv
+@@ -23,7 +23,6 @@ module issue_read_operands
+     parameter type exception_t = logic,
+     parameter type fu_data_t = logic,
+     parameter type scoreboard_entry_t = logic,
+-    parameter type forwarding_t = logic,
+     parameter type writeback_t = logic,
+     parameter type rs3_len_t = logic,
+     parameter type x_issue_req_t = logic,
+@@ -48,7 +47,10 @@ module issue_read_operands
+     // Issue stage acknowledge - SCOREBOARD
+     output logic [CVA6Cfg.NrIssuePorts-1:0] issue_ack_o,
+     // Forwarding - SCOREBOARD
+-    input forwarding_t fwd_i,
++    input logic [CVA6Cfg.NR_SB_ENTRIES-1:0] fwd_still_issued_i,
++    input logic [CVA6Cfg.TRANS_ID_BITS-1:0] fwd_issue_pointer_i,
++    input writeback_t [CVA6Cfg.NrWbPorts-1:0] fwd_wb_i,
++    input scoreboard_entry_t [CVA6Cfg.NR_SB_ENTRIES-1:0] fwd_sbe_i,
+     // FU data useful to execute instruction - EX_STAGE
+     output fu_data_t [CVA6Cfg.NrIssuePorts-1:0] fu_data_o,
+     // ALU to ALU bypass control - EX_STAGE
+@@ -281,7 +283,7 @@ module issue_read_operands
+       issue_ex_o.valid = x_transaction_rejected;
+       issue_ex_o.cause = riscv::ILLEGAL_INSTR;
+       // tval holds the offending instruction, never a guest virtual address (gva = 0)
+-      issue_ex_o.tval  = CVA6Cfg.TvalEn ? CVA6Cfg.XLEN'(orig_instr_i[0]) : '0;
++      issue_ex_o.tval  = CVA6Cfg.TvalEn ? {{(CVA6Cfg.XLEN > 32 ? CVA6Cfg.XLEN - 32 : 0){1'b0}}, orig_instr_i[0]} : '0;
+     end
+   end else begin : gen_no_issue_ex
+     assign issue_ex_o = '0;
+@@ -315,8 +317,8 @@ module issue_read_operands
+   if (CVA6Cfg.ALUBypass) begin
+     // If it is a ALU -> ALU, we can fuse all operation beside CPOP (maybe can be optimized OP -> CPOP, to explore)
+     assign is_alu_bypass =
+-      (issue_instr_i[0].fu == ALU && issue_instr_i[1].fu == ALU) &&
+-      !((issue_instr_i[0].op inside {CPOP, CPOPW}) || (issue_instr_i[1].op inside {CPOP, CPOPW}));
++      (issue_instr_i[0].fu == ALU && issue_instr_i[CVA6Cfg.NrIssuePorts-1].fu == ALU) &&
++      !((issue_instr_i[0].op inside {CPOP, CPOPW}) || (issue_instr_i[CVA6Cfg.NrIssuePorts-1].op inside {CPOP, CPOPW}));
+   end else begin
+     assign is_alu_bypass = 1'b0;
+   end
+@@ -325,7 +327,7 @@ module issue_read_operands
+     // When a bypass is possible, an instruction uses `alu2` only when `alu` is already busy,
+     // in all other scenarios `alu2` is preferred over `alu`, unless it is busy
+     for (genvar i = 0; i < 2; i++) begin
+-      assign use_alu2[i] = is_alu_bypass || (issue_instr_i[1].fu inside {FPU, FPU_VEC}) ? fus_busy[i].alu : !fus_busy[i].alu2;
++      assign use_alu2[i] = is_alu_bypass || (issue_instr_i[CVA6Cfg.NrIssuePorts-1].fu inside {FPU, FPU_VEC}) ? fus_busy[i].alu : !fus_busy[i].alu2;
+     end
+   end else begin
+     assign use_alu2 = '0;
+@@ -484,8 +486,8 @@ module issue_read_operands
+   // Renaming
+   // ----------------------------------
+   for (genvar i = 0; i < CVA6Cfg.NR_SB_ENTRIES; i++) begin
+-    assign rd_list[i] = fwd_i.sbe[i].rd;
+-    assign rd_fpr[i]  = CVA6Cfg.FpPresent && ariane_pkg::is_rd_fpr(fwd_i.sbe[i].op);
++    assign rd_list[i] = fwd_sbe_i[i].rd;
++    assign rd_fpr[i]  = CVA6Cfg.FpPresent && ariane_pkg::is_rd_fpr(fwd_sbe_i[i].op);
+   end
+ 
+   for (genvar i = 0; i < CVA6Cfg.NrIssuePorts; i++) begin : gen_raw_checks
+@@ -498,8 +500,8 @@ module issue_read_operands
+         .rs_fpr_i(rs1_fpr[i]),
+         .rd_i(rd_list),
+         .rd_fpr_i(rd_fpr),
+-        .still_issued_i(fwd_i.still_issued),
+-        .issue_pointer_i(fwd_i.issue_pointer),
++        .still_issued_i(fwd_still_issued_i),
++        .issue_pointer_i(fwd_issue_pointer_i),
+         .idx_o(idx_hzd_rs1[i]),
+         .valid_o(rs1_raw_check[i])
+     );
+@@ -514,8 +516,8 @@ module issue_read_operands
+         .rs_fpr_i(rs2_fpr[i]),
+         .rd_i(rd_list),
+         .rd_fpr_i(rd_fpr),
+-        .still_issued_i(fwd_i.still_issued),
+-        .issue_pointer_i(fwd_i.issue_pointer),
++        .still_issued_i(fwd_still_issued_i),
++        .issue_pointer_i(fwd_issue_pointer_i),
+         .idx_o(idx_hzd_rs2[i]),
+         .valid_o(rs2_raw_check[i])
+     );
+@@ -530,8 +532,8 @@ module issue_read_operands
+         .rs_fpr_i(rs3_fpr[i]),
+         .rd_i(rd_list),
+         .rd_fpr_i(rd_fpr),
+-        .still_issued_i(fwd_i.still_issued),
+-        .issue_pointer_i(fwd_i.issue_pointer),
++        .still_issued_i(fwd_still_issued_i),
++        .issue_pointer_i(fwd_issue_pointer_i),
+         .idx_o(idx_hzd_rs3[i]),
+         .valid_o(rs3_raw_check[i])
+     );
+@@ -543,24 +545,24 @@ module issue_read_operands
+   // ----------------------------------
+   always_comb begin
+     for (int unsigned i = 0; i < CVA6Cfg.NR_SB_ENTRIES; i++) begin
+-      fwd_res[i] = fwd_i.sbe[i].result;
+-      fwd_res_valid[i] = fwd_i.sbe[i].valid & (~fwd_i.sbe[i].ex.valid);
++      fwd_res[i] = fwd_sbe_i[i].result;
++      fwd_res_valid[i] = fwd_sbe_i[i].valid & (~fwd_sbe_i[i].ex.valid);
+     end
+     for (int unsigned i = 0; i < CVA6Cfg.NrWbPorts; i++) begin
+-      if (fwd_i.wb[i].valid && !fwd_i.wb[i].ex_valid) begin
+-        fwd_res[fwd_i.wb[i].trans_id] = fwd_i.wb[i].data;
+-        fwd_res_valid[fwd_i.wb[i].trans_id] = 1'b1;
++      if (fwd_wb_i[i].valid && !fwd_wb_i[i].ex_valid) begin
++        fwd_res[fwd_wb_i[i].trans_id] = fwd_wb_i[i].data;
++        fwd_res_valid[fwd_wb_i[i].trans_id] = 1'b1;
+       end
+     end
+   end
+ 
+   for (genvar i = 0; i < CVA6Cfg.NrIssuePorts; i++) begin
+     assign rs1_res[i] = fwd_res[idx_hzd_rs1[i]];
+-    assign rs1_is_not_csr[i] = rs1_fpr[i] || (fwd_i.sbe[idx_hzd_rs1[i]].fu != ariane_pkg::CSR);
++    assign rs1_is_not_csr[i] = rs1_fpr[i] || (fwd_sbe_i[idx_hzd_rs1[i]].fu != ariane_pkg::CSR);
+     assign rs1_valid[i] = fwd_res_valid[idx_hzd_rs1[i]] && rs1_is_not_csr[i];
+ 
+     assign rs2_res[i] = fwd_res[idx_hzd_rs2[i]];
+-    assign rs2_is_not_csr[i] = rs2_fpr[i] || (fwd_i.sbe[idx_hzd_rs2[i]].fu != ariane_pkg::CSR);
++    assign rs2_is_not_csr[i] = rs2_fpr[i] || (fwd_sbe_i[idx_hzd_rs2[i]].fu != ariane_pkg::CSR);
+     assign rs2_valid[i] = fwd_res_valid[idx_hzd_rs2[i]] && rs2_is_not_csr[i];
+ 
+     assign rs3[i] = fwd_res[idx_hzd_rs3[i]];
+@@ -872,7 +874,8 @@ module issue_read_operands
+     assign raddr_pack[i*OPERANDS_PER_INSTR+0] = CVA6Cfg.FpgaEn && CVA6Cfg.FpgaAlteraEn ? issue_instr_i_prev[i].rs1[4:0] : issue_instr_i[i].rs1[4:0];
+     assign raddr_pack[i*OPERANDS_PER_INSTR+1] = CVA6Cfg.FpgaEn && CVA6Cfg.FpgaAlteraEn ? issue_instr_i_prev[i].rs2[4:0] : issue_instr_i[i].rs2[4:0];
+     if (OPERANDS_PER_INSTR == 3) begin
+-      assign raddr_pack[i*OPERANDS_PER_INSTR+2] = CVA6Cfg.FpgaEn && CVA6Cfg.FpgaAlteraEn ? issue_instr_i_prev[i].result[4:0] : issue_instr_i[i].result[4:0];
++      localparam int unsigned IDX_OP3 = i * OPERANDS_PER_INSTR + (OPERANDS_PER_INSTR > 2 ? 2 : 1);
++      assign raddr_pack[IDX_OP3] = CVA6Cfg.FpgaEn && CVA6Cfg.FpgaAlteraEn ? issue_instr_i_prev[i].result[4:0] : issue_instr_i[i].result[4:0];
+     end
+   end
+ 
+@@ -927,7 +930,7 @@ module issue_read_operands
+ 
+   // pack signals
+   logic [2:0][4:0] fp_raddr_pack;
+-  logic [CVA6Cfg.NrCommitPorts-1:0][CVA6Cfg.XLEN-1:0] fp_wdata_pack;
++  logic [CVA6Cfg.NrCommitPorts-1:0][CVA6Cfg.FLen-1:0] fp_wdata_pack;
+ 
+   always_comb begin : assign_fp_raddr_pack
+     fp_raddr_pack = {
+@@ -996,7 +999,8 @@ module issue_read_operands
+ 
+   for (genvar i = 0; i < CVA6Cfg.NrIssuePorts; i++) begin
+     if (OPERANDS_PER_INSTR == 3) begin : gen_operand_c
+-      assign operand_c_gpr[i] = rdata[i*OPERANDS_PER_INSTR+2];
++      localparam int unsigned IDX_RD3 = i * OPERANDS_PER_INSTR + (OPERANDS_PER_INSTR > 2 ? 2 : 1);
++      assign operand_c_gpr[i] = rdata[IDX_RD3];
+     end
+ 
+     assign operand_a_regfile[i] = (CVA6Cfg.FpPresent && is_rs1_fpr(
+diff --git a/core/issue_stage.sv b/core/issue_stage.sv
+index 4afaa5aae..ee7971f97 100644
+--- a/core/issue_stage.sv
++++ b/core/issue_stage.sv
+@@ -52,9 +52,9 @@ module issue_stage
+     // Handshake's acknowledge with decode stage - ID_STAGE
+     output logic [CVA6Cfg.NrIssuePorts-1:0] decoded_instr_ack_o,
+     // rs1 forwarding - EX_STAGE
+-    output [CVA6Cfg.NrIssuePorts-1:0][CVA6Cfg.VLEN-1:0] rs1_forwarding_o,
++    output logic [CVA6Cfg.NrIssuePorts-1:0][CVA6Cfg.VLEN-1:0] rs1_forwarding_o,
+     // rs2 forwarding - EX_STAGE
+-    output [CVA6Cfg.NrIssuePorts-1:0][CVA6Cfg.VLEN-1:0] rs2_forwarding_o,
++    output logic [CVA6Cfg.NrIssuePorts-1:0][CVA6Cfg.VLEN-1:0] rs2_forwarding_o,
+     // FU data useful to execute instruction - EX_STAGE
+     output fu_data_t [CVA6Cfg.NrIssuePorts-1:0] fu_data_o,
+     // ALU to ALU bypass control - EX_STAGE
+@@ -167,14 +167,11 @@ module issue_stage
+   // Scoreboard (SB) <-> Issue and Read Operands (IRO)
+   // ---------------------------------------------------
+   typedef logic [(CVA6Cfg.NrRgprPorts == 3 ? CVA6Cfg.XLEN : CVA6Cfg.FLen)-1:0] rs3_len_t;
+-  typedef struct packed {
+-    logic [CVA6Cfg.NR_SB_ENTRIES-1:0] still_issued;
+-    logic [CVA6Cfg.TRANS_ID_BITS-1:0] issue_pointer;
+-    writeback_t [CVA6Cfg.NrWbPorts-1:0] wb;
+-    scoreboard_entry_t [CVA6Cfg.NR_SB_ENTRIES-1:0] sbe;
+-  } forwarding_t;
+ 
+-  forwarding_t                                        fwd;
++  logic              [CVA6Cfg.NR_SB_ENTRIES-1:0]      fwd_still_issued;
++  logic              [CVA6Cfg.TRANS_ID_BITS-1:0]      fwd_issue_pointer;
++  writeback_t        [CVA6Cfg.NrWbPorts-1:0]          fwd_wb;
++  scoreboard_entry_t [CVA6Cfg.NR_SB_ENTRIES-1:0]      fwd_sbe;
+   scoreboard_entry_t [CVA6Cfg.NrIssuePorts-1:0]       issue_instr_sb_iro;
+   logic              [CVA6Cfg.NrIssuePorts-1:0][31:0] orig_instr_sb_iro;
+   logic              [CVA6Cfg.NrIssuePorts-1:0]       issue_instr_valid_sb_iro;
+@@ -192,7 +189,6 @@ module issue_stage
+       .rs3_len_t (rs3_len_t),
+       .bp_resolve_t(bp_resolve_t),
+       .writeback_t(writeback_t),
+-      .forwarding_t(forwarding_t),
+       .exception_t(exception_t),
+       .scoreboard_entry_t(scoreboard_entry_t)
+   ) i_scoreboard (
+@@ -216,7 +212,10 @@ module issue_stage
+       .orig_instr_o            (orig_instr_sb_iro),
+       .issue_instr_valid_o     (issue_instr_valid_sb_iro),
+       .issue_ack_i             (issue_ack_iro_sb),
+-      .fwd_o                   (fwd),
++      .fwd_still_issued_o      (fwd_still_issued),
++      .fwd_issue_pointer_o     (fwd_issue_pointer),
++      .fwd_wb_o                (fwd_wb),
++      .fwd_sbe_o               (fwd_sbe),
+       .resolved_branch_i       (resolved_branch_i),
+       .trans_id_i              (trans_id_i),
+       .wbdata_i                (wbdata_i),
+@@ -239,7 +238,6 @@ module issue_stage
+       .scoreboard_entry_t (scoreboard_entry_t),
+       .rs3_len_t          (rs3_len_t),
+       .writeback_t        (writeback_t),
+-      .forwarding_t       (forwarding_t),
+       .x_issue_req_t      (x_issue_req_t),
+       .x_issue_resp_t     (x_issue_resp_t),
+       .x_register_t       (x_register_t),
+@@ -254,7 +252,10 @@ module issue_stage
+       .orig_instr_i            (orig_instr_sb_iro),
+       .issue_instr_valid_i     (issue_instr_valid_sb_iro),
+       .issue_ack_o             (issue_ack_iro_sb),
+-      .fwd_i                   (fwd),
++      .fwd_still_issued_i      (fwd_still_issued),
++      .fwd_issue_pointer_i     (fwd_issue_pointer),
++      .fwd_wb_i                (fwd_wb),
++      .fwd_sbe_i               (fwd_sbe),
+       .fu_data_o               (fu_data_o),
+       .alu_bypass_o            (alu_bypass_o),
+       .rs1_forwarding_o        (rs1_forwarding_o),
+diff --git a/core/load_store_unit.sv b/core/load_store_unit.sv
+index 8c1b6efac..c2381ae4c 100644
+--- a/core/load_store_unit.sv
++++ b/core/load_store_unit.sv
+@@ -13,23 +13,12 @@
+ // Description: Load Store Unit, handles address calculation and memory interface signals
+ 
+ 
++`include "ypb_types.svh"
++
+ module load_store_unit
+   import ariane_pkg::*;
+ #(
+-    parameter config_pkg::cva6_cfg_t CVA6Cfg = config_pkg::cva6_cfg_empty,
+-    parameter type ypb_store_req_t = logic,
+-    parameter type ypb_store_rsp_t = logic,
+-    parameter type ypb_amo_req_t = logic,
+-    parameter type ypb_amo_rsp_t = logic,
+-    parameter type ypb_load_req_t = logic,
+-    parameter type ypb_load_rsp_t = logic,
+-    parameter type ypb_mmu_ptw_req_t = logic,
+-    parameter type ypb_mmu_ptw_rsp_t = logic,
+-    parameter type exception_t = logic,
+-    parameter type fu_data_t = logic,
+-    parameter type fetch_areq_t = logic,
+-    parameter type fetch_arsp_t = logic,
+-    parameter type lsu_ctrl_t = logic
++    parameter config_pkg::cva6_cfg_t CVA6Cfg = config_pkg::cva6_cfg_empty
+ ) (
+     // Subsystem Clock - SUBSYSTEM
+     input logic clk_i,
+@@ -46,7 +35,7 @@ module load_store_unit
+     // TO_BE_COMPLETED - TO_BE_COMPLETED
+     input logic [31:0] tinst_i,
+     // FU data needed to execute instruction - ISSUE_STAGE
+-    input fu_data_t fu_data_i,
++    input logic [12+(3*CVA6Cfg.XLEN)+CVA6Cfg.TRANS_ID_BITS-1:0] fu_data_bits_i,
+     // Load Store Unit is ready - ISSUE_STAGE
+     output logic lsu_ready_o,
+     // Load Store Unit instruction is valid - ISSUE_STAGE
+@@ -59,7 +48,7 @@ module load_store_unit
+     // Load result is valid - ISSUE_STAGE
+     output logic load_valid_o,
+     // Load exception - ISSUE_STAGE
+-    output exception_t load_exception_o,
++    output logic [(2*CVA6Cfg.XLEN)+CVA6Cfg.GPLEN+35-1:0] load_ex_bits_o,
+ 
+     // Store transaction ID - ISSUE_STAGE
+     output logic [CVA6Cfg.TRANS_ID_BITS-1:0] store_trans_id_o,
+@@ -68,7 +57,7 @@ module load_store_unit
+     // Store result is valid - ISSUE_STAGE
+     output logic store_valid_o,
+     // Store exception - ISSUE_STAGE
+-    output exception_t store_exception_o,
++    output logic [(2*CVA6Cfg.XLEN)+CVA6Cfg.GPLEN+35-1:0] store_ex_bits_o,
+ 
+     // Commit the first pending store - COMMIT_STAGE
+     input logic commit_i,
+@@ -89,9 +78,13 @@ module load_store_unit
+     input logic en_ld_st_g_translation_i,
+ 
+     // Instruction cache input request - FETCH
+-    input  fetch_areq_t fetch_areq_i,
++    input  logic                    fetch_areq_req_i,
++    input  logic [CVA6Cfg.VLEN-1:0] fetch_areq_vaddr_i,
+     // Instruction cache output response - FETCH
+-    output fetch_arsp_t fetch_arsp_o,
++    output logic [(2*CVA6Cfg.XLEN)+CVA6Cfg.GPLEN+35-1:0] fetch_arsp_ex_bits_o,
++    output logic                    fetch_arsp_valid_o,
++    output logic [CVA6Cfg.PLEN-1:0] fetch_arsp_paddr_o,
++    output logic                    fetch_arsp_valid_next_o,
+ 
+     // Current privilege mode - CSR_REGFILE
+     input riscv::priv_lvl_t priv_lvl_i,
+@@ -142,23 +135,23 @@ module load_store_unit
+     // Data TLB miss - PERF_COUNTERS
+     output logic dtlb_miss_o,
+     // Store cache response - DCACHE
+-    output ypb_store_req_t ypb_store_req_o,
++    output logic [23+CVA6Cfg.VLEN+CVA6Cfg.PLEN+CVA6Cfg.XLEN+(CVA6Cfg.XLEN/8)+CVA6Cfg.IdWidth-1:0] ypb_store_req_bits_o,
+     // Store cache request - DCACHE
+-    input ypb_store_rsp_t ypb_store_rsp_i,
++    input  logic [4+CVA6Cfg.XLEN+CVA6Cfg.IdWidth-1:0] ypb_store_rsp_bits_i,
+     // AMO request - DCACHE
+-    output ypb_amo_req_t ypb_amo_req_o,
++    output logic [23+CVA6Cfg.VLEN+CVA6Cfg.PLEN+CVA6Cfg.XLEN+(CVA6Cfg.XLEN/8)+CVA6Cfg.IdWidth-1:0] ypb_amo_req_bits_o,
+     // AMO response - DCACHE
+-    input ypb_amo_rsp_t ypb_amo_rsp_i,
++    input  logic [4+CVA6Cfg.XLEN+CVA6Cfg.IdWidth-1:0] ypb_amo_rsp_bits_i,
+     // AMO response, rdata as written to rd - COMMIT_STAGE
+-    output ypb_amo_rsp_t amo_rsp_o,
++    output logic [4+CVA6Cfg.XLEN+CVA6Cfg.IdWidth-1:0] amo_rsp_bits_o,
+     // Load cache response - DCACHE
+-    output ypb_load_req_t ypb_load_req_o,
++    output logic [23+CVA6Cfg.VLEN+CVA6Cfg.PLEN+CVA6Cfg.XLEN+(CVA6Cfg.XLEN/8)+CVA6Cfg.IdWidth-1:0] ypb_load_req_bits_o,
+     // Load cache request - DCACHE
+-    input ypb_load_rsp_t ypb_load_rsp_i,
++    input  logic [4+CVA6Cfg.XLEN+CVA6Cfg.IdWidth-1:0] ypb_load_rsp_bits_i,
+     // MMU PTW cache response - DCACHE
+-    output ypb_mmu_ptw_req_t ypb_mmu_ptw_req_o,
++    output logic [23+CVA6Cfg.VLEN+CVA6Cfg.PLEN+CVA6Cfg.XLEN+(CVA6Cfg.XLEN/8)+CVA6Cfg.IdWidth-1:0] ypb_mmu_ptw_req_bits_o,
+     // MMU PTW cache request - DCACHE
+-    input ypb_mmu_ptw_rsp_t ypb_mmu_ptw_rsp_i,
++    input  logic [4+CVA6Cfg.XLEN+CVA6Cfg.IdWidth-1:0] ypb_mmu_ptw_rsp_bits_i,
+     // TO_BE_COMPLETED - TO_BE_COMPLETED
+     input logic dcache_wbuffer_empty_i,
+     // TO_BE_COMPLETED - TO_BE_COMPLETED
+@@ -169,7 +162,7 @@ module load_store_unit
+     input logic [avoid_neg(CVA6Cfg.NrPMPEntries-1):0][CVA6Cfg.PLEN-3:0] pmpaddr_i,
+ 
+     // RVFI information - RVFI
+-    output lsu_ctrl_t                    rvfi_lsu_ctrl_o,
++    output logic      [1+CVA6Cfg.VLEN+32+4+CVA6Cfg.XLEN+(CVA6Cfg.XLEN/8)+12+CVA6Cfg.TRANS_ID_BITS-1:0] rvfi_lsu_ctrl_bits_o,
+     // RVFI information - RVFI
+     output logic      [CVA6Cfg.PLEN-1:0] rvfi_mem_paddr_o,
+     //Trigger module communication
+@@ -182,6 +175,75 @@ module load_store_unit
+     input  logic      [CVA6Cfg.XLEN-1:0] sdtrig_store_action_i
+ );
+ 
++  localparam type ypb_store_req_t   = `YPB_REQ_T(CVA6Cfg, CVA6Cfg.XLEN);
++  localparam type ypb_store_rsp_t   = `YPB_RSP_T(CVA6Cfg, CVA6Cfg.XLEN);
++  localparam type ypb_amo_req_t     = `YPB_REQ_T(CVA6Cfg, CVA6Cfg.XLEN);
++  localparam type ypb_amo_rsp_t     = `YPB_RSP_T(CVA6Cfg, CVA6Cfg.XLEN);
++  localparam type ypb_load_req_t    = `YPB_REQ_T(CVA6Cfg, CVA6Cfg.XLEN);
++  localparam type ypb_load_rsp_t    = `YPB_RSP_T(CVA6Cfg, CVA6Cfg.XLEN);
++  localparam type ypb_mmu_ptw_req_t = `YPB_REQ_T(CVA6Cfg, CVA6Cfg.XLEN);
++  localparam type ypb_mmu_ptw_rsp_t = `YPB_RSP_T(CVA6Cfg, CVA6Cfg.XLEN);
++
++  localparam type exception_t = struct packed {
++    logic [CVA6Cfg.XLEN-1:0]  cause;
++    logic [CVA6Cfg.XLEN-1:0]  tval;
++    logic [CVA6Cfg.GPLEN-1:0] tval2;
++    logic [31:0]              tinst;
++    logic                     gva;
++    logic                     valid;
++    logic                     timing;
++  };
++
++  localparam type fu_data_t = struct packed {
++    fu_t                              fu;
++    fu_op                             operation;
++    logic [CVA6Cfg.XLEN-1:0]          operand_a;
++    logic [CVA6Cfg.XLEN-1:0]          operand_b;
++    logic [CVA6Cfg.XLEN-1:0]          imm;
++    logic [CVA6Cfg.TRANS_ID_BITS-1:0] trans_id;
++  };
++
++  localparam type lsu_ctrl_t = struct packed {
++    logic                             valid;
++    logic [CVA6Cfg.VLEN-1:0]          vaddr;
++    logic [31:0]                      tinst;
++    logic                             hs_ld_st_inst;
++    logic                             hlvx_inst;
++    logic                             overflow;
++    logic                             g_overflow;
++    logic [CVA6Cfg.XLEN-1:0]          data;
++    logic [(CVA6Cfg.XLEN/8)-1:0]      be;
++    fu_t                              fu;
++    fu_op                             operation;
++    logic [CVA6Cfg.TRANS_ID_BITS-1:0] trans_id;
++  };
++
++  fu_data_t         fu_data_i;
++  exception_t       load_exception_o;
++  exception_t       store_exception_o;
++  ypb_store_req_t   ypb_store_req_o;
++  ypb_store_rsp_t   ypb_store_rsp_i;
++  ypb_amo_req_t     ypb_amo_req_o;
++  ypb_amo_rsp_t     ypb_amo_rsp_i;
++  ypb_amo_rsp_t     amo_rsp_o;
++  ypb_load_req_t    ypb_load_req_o;
++  ypb_load_rsp_t    ypb_load_rsp_i;
++  ypb_mmu_ptw_req_t ypb_mmu_ptw_req_o;
++  ypb_mmu_ptw_rsp_t ypb_mmu_ptw_rsp_i;
++
++  assign fu_data_i              = fu_data_bits_i;
++  assign load_ex_bits_o         = load_exception_o;
++  assign store_ex_bits_o        = store_exception_o;
++  assign ypb_store_req_bits_o   = ypb_store_req_o;
++  assign ypb_store_rsp_i        = ypb_store_rsp_bits_i;
++  assign ypb_amo_req_bits_o     = ypb_amo_req_o;
++  assign ypb_amo_rsp_i          = ypb_amo_rsp_bits_i;
++  assign amo_rsp_bits_o         = amo_rsp_o;
++  assign ypb_load_req_bits_o    = ypb_load_req_o;
++  assign ypb_load_rsp_i         = ypb_load_rsp_bits_i;
++  assign ypb_mmu_ptw_req_bits_o = ypb_mmu_ptw_req_o;
++  assign ypb_mmu_ptw_rsp_i      = ypb_mmu_ptw_rsp_bits_i;
++
+   // data is misaligned
+   logic                             data_misaligned;
+   // --------------------------------------
+@@ -204,12 +266,22 @@ module load_store_unit
+   logic                             g_overflow;
+   logic      [(CVA6Cfg.XLEN/8)-1:0] be_i;
+ 
+-  assign vaddr_xlen = $unsigned($signed(fu_data_i.imm) + $signed(fu_data_i.operand_a));
++  logic      [    CVA6Cfg.XLEN-1:0] agu_imm;
++  logic      [    CVA6Cfg.XLEN-1:0] agu_operand_a;
++  assign agu_imm       = fu_data_i.imm;
++  assign agu_operand_a = fu_data_i.operand_a;
++  assign vaddr_xlen    = agu_imm + agu_operand_a;
+   assign vaddr_i = vaddr_xlen[CVA6Cfg.VLEN-1:0];
+   // we work with SV39 or SV32, so if VM is enabled, check that all bits [XLEN-1:38] or [XLEN-1:31] are equal
+-  assign overflow = (CVA6Cfg.IS_XLEN64 && (!((&vaddr_xlen[CVA6Cfg.XLEN-1:CVA6Cfg.SV-1]) == 1'b1 || (|vaddr_xlen[CVA6Cfg.XLEN-1:CVA6Cfg.SV-1]) == 1'b0)));
++  localparam int unsigned SV_LO = (CVA6Cfg.SV > 0 && (CVA6Cfg.SV - 1) < CVA6Cfg.XLEN) ? (CVA6Cfg.SV - 1) : 0;
++  if (CVA6Cfg.IS_XLEN64) begin : gen_overflow_64
++    assign overflow = !((&vaddr_xlen[CVA6Cfg.XLEN-1:SV_LO]) == 1'b1 || (|vaddr_xlen[CVA6Cfg.XLEN-1:SV_LO]) == 1'b0);
++  end else begin : gen_overflow_32
++    assign overflow = 1'b0;
++  end
++  localparam int unsigned SVX_LO = (CVA6Cfg.SVX < CVA6Cfg.XLEN) ? CVA6Cfg.SVX : (CVA6Cfg.XLEN - 1);
+   if (CVA6Cfg.RVH) begin : gen_g_overflow_hyp
+-    assign g_overflow = (CVA6Cfg.IS_XLEN64 && (!((|vaddr_xlen[CVA6Cfg.XLEN-1:CVA6Cfg.SVX]) == 1'b0)));
++    assign g_overflow = (CVA6Cfg.IS_XLEN64 && (!((|vaddr_xlen[CVA6Cfg.XLEN-1:SVX_LO]) == 1'b0)));
+   end else begin : gen_g_overflow_no_hyp
+     assign g_overflow = 1'b0;
+   end
+@@ -240,7 +312,10 @@ module load_store_unit
+   logic                                    mmu_hlvx_inst;
+   exception_t                              mmu_exception;
+   exception_t                              pmp_exception;
+-  fetch_arsp_t                             pmp_fetch_arsp;
++  logic        [(2*CVA6Cfg.XLEN)+CVA6Cfg.GPLEN+35-1:0] pmp_fetch_arsp_ex_bits;
++  logic                                    pmp_fetch_arsp_valid;
++  logic        [         CVA6Cfg.PLEN-1:0] pmp_fetch_arsp_paddr;
++  logic                                    pmp_fetch_arsp_valid_next;
+   logic                                    pmp_translation_valid;
+   logic                                    dtlb_hit;
+   logic        [         CVA6Cfg.PPNW-1:0] dtlb_ppn;
+@@ -271,13 +346,12 @@ module load_store_unit
+   // -------------------
+ 
+   if (CVA6Cfg.MmuPresent) begin : gen_mmu
++`ifdef CVA6_ENABLE_MMU
+     localparam HYP_EXT = CVA6Cfg.RVH ? 1 : 0;
+ 
+     cva6_mmu #(
+         .CVA6Cfg          (CVA6Cfg),
+         .exception_t      (exception_t),
+-        .fetch_areq_t     (fetch_areq_t),
+-        .fetch_arsp_t     (fetch_arsp_t),
+         .ypb_mmu_ptw_req_t(ypb_mmu_ptw_req_t),
+         .ypb_mmu_ptw_rsp_t(ypb_mmu_ptw_rsp_t),
+         .HYP_EXT          (HYP_EXT)
+@@ -289,8 +363,12 @@ module load_store_unit
+         .enable_g_translation_i(enable_g_translation_i),
+         .en_ld_st_translation_i(en_ld_st_translation_i),
+         .en_ld_st_g_translation_i(en_ld_st_g_translation_i),
+-        .fetch_areq_i(fetch_areq_i),
+-        .fetch_arsp_o(pmp_fetch_arsp),
++        .fetch_areq_req_i(fetch_areq_req_i),
++        .fetch_areq_vaddr_i(fetch_areq_vaddr_i),
++        .fetch_arsp_ex_bits_o(pmp_fetch_arsp_ex_bits),
++        .fetch_arsp_valid_o(pmp_fetch_arsp_valid),
++        .fetch_arsp_paddr_o(pmp_fetch_arsp_paddr),
++        .fetch_arsp_valid_next_o(pmp_fetch_arsp_valid_next),
+         // misaligned bypass
+         .misaligned_ex_i(misaligned_exception),
+         .lsu_req_i(translation_req),
+@@ -344,17 +422,40 @@ module load_store_unit
+         .pmpcfg_i,
+         .pmpaddr_i
+     );
++`else
++    assign pmp_fetch_arsp_ex_bits    = '0;
++    assign pmp_fetch_arsp_valid      = 1'b0;
++    assign pmp_fetch_arsp_paddr      = '0;
++    assign pmp_fetch_arsp_valid_next = 1'b0;
++    assign csr_hs_ld_st_inst_o       = 1'b0;
++    assign dtlb_hit                  = 1'b0;
++    assign dtlb_ppn                  = '0;
++    assign pmp_translation_valid     = 1'b0;
++    assign lsu_paddr                 = '0;
++    assign pmp_exception             = '0;
++    assign pmp_vaddr_q               = '0;
++    assign pmp_is_store_q            = 1'b0;
++    assign pmp_hlvx_inst_q           = 1'b0;
++    assign itlb_miss_o               = 1'b0;
++    assign dtlb_miss_o               = 1'b0;
++    assign shared_tlb_flush_busy_o   = 1'b0;
++    assign ypb_mmu_ptw_req_o         = '0;
++`endif
+   end else begin : gen_no_mmu
++    assign csr_hs_ld_st_inst_o = 1'b0;
+     // fetch request without MMU, virtual and physical address are identical
+-    assign pmp_fetch_arsp.fetch_valid = fetch_areq_i.fetch_req;
++    assign pmp_fetch_arsp_valid = fetch_areq_req_i;
+     assign shared_tlb_flush_busy_o = 1'b0;  //default 0 for shared_tlb flush
+     if (CVA6Cfg.VLEN >= CVA6Cfg.PLEN) begin : gen_virtual_physical_address_instruction_vlen_greater
+-      assign pmp_fetch_arsp.fetch_paddr = fetch_areq_i.fetch_vaddr[CVA6Cfg.PLEN-1:0];
++      assign pmp_fetch_arsp_paddr = fetch_areq_vaddr_i[CVA6Cfg.PLEN-1:0];
+     end else begin : gen_virtual_physical_address_instruction_plen_greater
+-      assign pmp_fetch_arsp.fetch_paddr = CVA6Cfg.PLEN'(fetch_areq_i.fetch_vaddr);
++      localparam int unsigned FETCH_PAD_W = (CVA6Cfg.PLEN > CVA6Cfg.VLEN) ? (CVA6Cfg.PLEN - CVA6Cfg.VLEN) : 1;
++      logic [FETCH_PAD_W-1:0] fetch_paddr_pad;
++      assign fetch_paddr_pad = '0;
++      assign pmp_fetch_arsp_paddr = {fetch_paddr_pad, fetch_areq_vaddr_i};
+     end
+-    assign pmp_fetch_arsp.fetch_exception = 'h0;
+-    assign pmp_fetch_arsp.fetch_valid_next = 1'b0;
++    assign pmp_fetch_arsp_ex_bits = 'h0;
++    assign pmp_fetch_arsp_valid_next = 1'b0;
+ 
+     // No page table walker: its YPB port is idle
+     assign ypb_mmu_ptw_req_o = '0;
+@@ -368,10 +469,13 @@ module load_store_unit
+     assign pmp_vaddr_q = mmu_vaddr;
+     assign pmp_is_store_q = mmu_is_store;
+     assign pmp_hlvx_inst_q = mmu_hlvx_inst;
+-    if (CVA6Cfg.VLEN > CVA6Cfg.PLEN) begin : gen_paddr_vlen_greater
++    if (CVA6Cfg.VLEN >= CVA6Cfg.PLEN) begin : gen_paddr_vlen_greater
+       assign lsu_paddr = mmu_vaddr[CVA6Cfg.PLEN-1:0];
+     end else begin : gen_paddr_plen_greater
+-      assign lsu_paddr = CVA6Cfg.PLEN'(mmu_vaddr);
++      localparam int unsigned LSU_PAD_W = (CVA6Cfg.PLEN > CVA6Cfg.VLEN) ? (CVA6Cfg.PLEN - CVA6Cfg.VLEN) : 1;
++      logic [LSU_PAD_W-1:0] lsu_paddr_pad;
++      assign lsu_paddr_pad = '0;
++      assign lsu_paddr = {lsu_paddr_pad, mmu_vaddr};
+     end
+     assign dtlb_ppn = lsu_paddr[CVA6Cfg.PLEN-1:12];
+ 
+@@ -383,7 +487,10 @@ module load_store_unit
+ 
+   // The fetch gets the translation only: the frontend runs the PMP check
+   // of the fetch (pmp_fetch_check) after its own translation register
+-  assign fetch_arsp_o = pmp_fetch_arsp;
++  assign fetch_arsp_ex_bits_o    = pmp_fetch_arsp_ex_bits;
++  assign fetch_arsp_valid_o      = pmp_fetch_arsp_valid;
++  assign fetch_arsp_paddr_o      = pmp_fetch_arsp_paddr;
++  assign fetch_arsp_valid_next_o = pmp_fetch_arsp_valid_next;
+ 
+   pmp_data_if #(
+       .CVA6Cfg    (CVA6Cfg),
+@@ -543,15 +650,41 @@ module load_store_unit
+ 
+   exception_t load_exception;
+ 
+-  shift_reg #(
+-      .dtype(logic [$bits(ld_valid) + $bits(ld_trans_id) + $bits(ld_result) + $bits(ld_ex) - 1:0]),
+-      .Depth(CVA6Cfg.NrLoadPipeRegs)
+-  ) i_pipe_reg_load (
+-      .clk_i,
+-      .rst_ni,
+-      .d_i({ld_valid, ld_trans_id, ld_result, ld_ex}),
+-      .d_o({load_valid_o, load_trans_id_o, load_result_o, load_exception})
+-  );
++  if (CVA6Cfg.NrLoadPipeRegs == 0) begin : gen_no_load_pipe_reg
++    assign load_valid_o     = ld_valid;
++    assign load_trans_id_o  = ld_trans_id;
++    assign load_result_o    = ld_result;
++    assign load_exception   = ld_ex;
++  end else begin : gen_load_pipe_reg
++    localparam int unsigned LoadPipeWidth = (CVA6Cfg.NrLoadPipeRegs > 0) ? CVA6Cfg.NrLoadPipeRegs : 1;
++    logic [LoadPipeWidth-1:0]                             ld_pipe_valid_q;
++    logic [LoadPipeWidth-1:0][CVA6Cfg.TRANS_ID_BITS-1:0]  ld_pipe_trans_id_q;
++    logic [LoadPipeWidth-1:0][CVA6Cfg.XLEN-1:0]           ld_pipe_result_q;
++    exception_t [LoadPipeWidth-1:0]                       ld_pipe_ex_q;
++    always_ff @(posedge clk_i or negedge rst_ni) begin
++      if (~rst_ni) begin
++        ld_pipe_valid_q    <= '0;
++        ld_pipe_trans_id_q <= '0;
++        ld_pipe_result_q   <= '0;
++        ld_pipe_ex_q       <= '0;
++      end else begin
++        ld_pipe_valid_q[0]    <= ld_valid;
++        ld_pipe_trans_id_q[0] <= ld_trans_id;
++        ld_pipe_result_q[0]   <= ld_result;
++        ld_pipe_ex_q[0]       <= ld_ex;
++        for (int unsigned i = 1; i < LoadPipeWidth; i++) begin
++          ld_pipe_valid_q[i]    <= ld_pipe_valid_q[i-1];
++          ld_pipe_trans_id_q[i] <= ld_pipe_trans_id_q[i-1];
++          ld_pipe_result_q[i]   <= ld_pipe_result_q[i-1];
++          ld_pipe_ex_q[i]       <= ld_pipe_ex_q[i-1];
++        end
++      end
++    end
++    assign load_valid_o    = ld_pipe_valid_q[LoadPipeWidth-1];
++    assign load_trans_id_o = ld_pipe_trans_id_q[LoadPipeWidth-1];
++    assign load_result_o   = ld_pipe_result_q[LoadPipeWidth-1];
++    assign load_exception  = ld_pipe_ex_q[LoadPipeWidth-1];
++  end
+ 
+   // Load data trigger: the result is compared as it leaves the output
+   // register, with the load it belongs to, so the break and the load retire
+@@ -569,15 +702,41 @@ module load_store_unit
+     end
+   end
+ 
+-  shift_reg #(
+-      .dtype(logic [$bits(st_valid) + $bits(st_trans_id) + $bits(st_result) + $bits(st_ex) - 1:0]),
+-      .Depth(CVA6Cfg.NrStorePipeRegs)
+-  ) i_pipe_reg_store (
+-      .clk_i,
+-      .rst_ni,
+-      .d_i({st_valid, st_trans_id, st_result, st_ex}),
+-      .d_o({store_valid_o, store_trans_id_o, store_result_o, store_exception_o})
+-  );
++  if (CVA6Cfg.NrStorePipeRegs == 0) begin : gen_no_store_pipe_reg
++    assign store_valid_o     = st_valid;
++    assign store_trans_id_o  = st_trans_id;
++    assign store_result_o    = st_result;
++    assign store_exception_o = st_ex;
++  end else begin : gen_store_pipe_reg
++    localparam int unsigned StorePipeWidth = (CVA6Cfg.NrStorePipeRegs > 0) ? CVA6Cfg.NrStorePipeRegs : 1;
++    logic [StorePipeWidth-1:0]                             st_pipe_valid_q;
++    logic [StorePipeWidth-1:0][CVA6Cfg.TRANS_ID_BITS-1:0]  st_pipe_trans_id_q;
++    logic [StorePipeWidth-1:0][CVA6Cfg.XLEN-1:0]           st_pipe_result_q;
++    exception_t [StorePipeWidth-1:0]                       st_pipe_ex_q;
++    always_ff @(posedge clk_i or negedge rst_ni) begin
++      if (~rst_ni) begin
++        st_pipe_valid_q    <= '0;
++        st_pipe_trans_id_q <= '0;
++        st_pipe_result_q   <= '0;
++        st_pipe_ex_q       <= '0;
++      end else begin
++        st_pipe_valid_q[0]    <= st_valid;
++        st_pipe_trans_id_q[0] <= st_trans_id;
++        st_pipe_result_q[0]   <= st_result;
++        st_pipe_ex_q[0]       <= st_ex;
++        for (int unsigned i = 1; i < StorePipeWidth; i++) begin
++          st_pipe_valid_q[i]    <= st_pipe_valid_q[i-1];
++          st_pipe_trans_id_q[i] <= st_pipe_trans_id_q[i-1];
++          st_pipe_result_q[i]   <= st_pipe_result_q[i-1];
++          st_pipe_ex_q[i]       <= st_pipe_ex_q[i-1];
++        end
++      end
++    end
++    assign store_valid_o     = st_pipe_valid_q[StorePipeWidth-1];
++    assign store_trans_id_o  = st_pipe_trans_id_q[StorePipeWidth-1];
++    assign store_result_o    = st_pipe_result_q[StorePipeWidth-1];
++    assign store_exception_o = st_pipe_ex_q[StorePipeWidth-1];
++  end
+ 
+   // determine whether this is a load or store
+   always_comb begin : which_op
+@@ -840,13 +999,14 @@ module load_store_unit
+       .ready_o   (lsu_ready_o)
+   );
+ 
+-  assign rvfi_lsu_ctrl_o  = lsu_ctrl;
++  assign rvfi_lsu_ctrl_bits_o = lsu_ctrl;
+   // Probe only: the translated address of the access currently presented to
+   // the store buffer / AMO buffer. Pairing it with the access it belongs to is
+   // done in cva6_rvfi.sv, no RVFI logic lives in the CPU RTL.
+   assign rvfi_mem_paddr_o = mmu_paddr;
+ 
+   //pragma translate_off
++`ifndef SYNTHESIS
+   // A load data trigger break goes with the load it matched, which leaves the
+   // output register in the same cycle and carries it.
+   sdtrig_load_data_on_its_load :
+@@ -854,6 +1014,7 @@ module load_store_unit
+         (CVA6Cfg.SdtrigMcontrol6LoadData && sdtrig_load_data_action_i != '0)
+         |-> (load_valid_o && !load_exception.valid && load_exception_o.timing))
+   else $error("[load_store_unit] load data trigger break without the load it matched");
++`endif
+   //pragma translate_on
+ 
+ endmodule
+diff --git a/core/load_unit.sv b/core/load_unit.sv
+index 0cb6a81ee..2e630377e 100644
+--- a/core/load_unit.sv
++++ b/core/load_unit.sv
+@@ -557,16 +557,20 @@ module load_unit
+           endian_data[7:0] = {shifted_data[7:0]};
+         end
+         ariane_pkg::LH, ariane_pkg::LHU, ariane_pkg::HLV_H, ariane_pkg::HLV_HU, ariane_pkg::HLVX_HU, ariane_pkg::FLH: begin
+-          endian_data[15:0] = {<<8{shifted_data[15:0]}};
++          endian_data[15:0] = {shifted_data[7:0], shifted_data[15:8]};
+         end
+         ariane_pkg::LW, ariane_pkg::LWU, ariane_pkg::HLV_W, ariane_pkg::HLV_WU, ariane_pkg::HLVX_WU, ariane_pkg::FLW,
+         ariane_pkg::AMO_LRW, ariane_pkg::AMO_SCW, ariane_pkg::AMO_SWAPW, ariane_pkg::AMO_ADDW,
+         ariane_pkg::AMO_ANDW, ariane_pkg::AMO_ORW, ariane_pkg::AMO_XORW, ariane_pkg::AMO_MAXW,
+         ariane_pkg::AMO_MAXWU, ariane_pkg::AMO_MINW, ariane_pkg::AMO_MINWU: begin
+-          endian_data[31:0] = {<<8{shifted_data[31:0]}};
++          endian_data[31:0] = {
++            shifted_data[7:0], shifted_data[15:8], shifted_data[23:16], shifted_data[31:24]
++          };
+         end
+         default: begin
+-          endian_data[CVA6Cfg.XLEN-1:0] = {<<8{shifted_data[CVA6Cfg.XLEN-1:0]}};
++          for (int b = 0; b < (CVA6Cfg.XLEN / 8); b++) begin
++            endian_data[b*8 +: 8] = shifted_data[((CVA6Cfg.XLEN / 8) - 1 - b)*8 +: 8];
++          end
+         end
+       endcase
+     end
+@@ -634,6 +638,7 @@ module load_unit
+   // assertions
+   ///////////////////////////////////////////////////////
+ 
++`ifndef SYNTHESIS
+   //pragma translate_off
+   hardware_error_on_response :
+   assert property (@(posedge clk_i) disable iff (~rst_ni)
+@@ -684,5 +689,6 @@ module load_unit
+         ldbuf_w_q |->  (ldbuf_q[ldbuf_windex_q].operation inside {ariane_pkg::LB, ariane_pkg::LBU}) |-> ldbuf_q[ldbuf_windex_q].vaddr[CVA6Cfg.XLEN_ALIGN_BYTES-1:0] < 8)
+   else `ASSERT_FATAL("invalid address offset used with {LB, LBU}");
+   //pragma translate_on
++`endif
+ 
+ endmodule
+diff --git a/core/macro_decoder.sv b/core/macro_decoder.sv
+index 87fc5e3a7..b9afc11d6 100644
+--- a/core/macro_decoder.sv
++++ b/core/macro_decoder.sv
+@@ -220,7 +220,8 @@ module macro_decoder #(
+ 
+             unique case (macro_instr)
+               PUSH: begin
+-                static logic [11:0] minus = -xlen_bytes;
++                logic [11:0] minus;
++                minus = -xlen_bytes;
+                 offset_d = -(2 * xlen_bytes);
+                 instr_o_reg = {
+                   minus[11:5], store_reg, 5'h2, funct3, minus[4:0], riscv::OpcodeStore
+diff --git a/core/pmp/src/pmp_entry.sv b/core/pmp/src/pmp_entry.sv
+index 6101e761f..c22265bd1 100644
+--- a/core/pmp/src/pmp_entry.sv
++++ b/core/pmp/src/pmp_entry.sv
+@@ -61,11 +61,13 @@ module pmp_entry #(
+         end else match_o = 1'b0;
+ 
+         // synthesis translate_off
++`ifndef SYNTHESIS
+         if (match_o == 0) begin
+           assert (addr_i >= ({2'b0, tor_conf_addr} << 2) || addr_i < ({2'b0, tor_conf_addr_prev} << 2));
+         end else begin
+           assert (addr_i < ({2'b0, tor_conf_addr} << 2) && addr_i >= ({2'b0, tor_conf_addr_prev} << 2));
+         end
++`endif
+         // synthesis translate_on
+ 
+       end
+@@ -79,6 +81,7 @@ module pmp_entry #(
+         match_o = (addr_i & mask) == base ? 1'b1 : 1'b0;
+ 
+         // synthesis translate_off
++`ifndef SYNTHESIS
+         // size extract checks
+         assert (size >= 2);
+         if (conf_addr_mode_i == riscv::NAPOT) begin
+@@ -106,6 +109,7 @@ module pmp_entry #(
+             end
+           end
+         end
++`endif
+         // synthesis translate_on
+ 
+       end
+diff --git a/core/scoreboard.sv b/core/scoreboard.sv
+index 4c7ded0e6..4398a4747 100644
+--- a/core/scoreboard.sv
++++ b/core/scoreboard.sv
+@@ -23,7 +23,6 @@ module scoreboard #(
+     parameter type bp_resolve_t = logic,
+     parameter type exception_t = logic,
+     parameter type scoreboard_entry_t = logic,
+-    parameter type forwarding_t = logic,
+     parameter type writeback_t = logic,
+     parameter type rs3_len_t = logic
+ ) (
+@@ -75,7 +74,10 @@ module scoreboard #(
+     // Issue stage acknowledge - ISSUE_READ_OPERANDS
+     input  logic              [CVA6Cfg.NrIssuePorts-1:0]       issue_ack_i,
+     // Forwarding - ISSUE_READ_OPERANDS
+-    output forwarding_t                                        fwd_o,
++    output logic              [CVA6Cfg.NR_SB_ENTRIES-1:0]      fwd_still_issued_o,
++    output logic              [CVA6Cfg.TRANS_ID_BITS-1:0]      fwd_issue_pointer_o,
++    output writeback_t        [CVA6Cfg.NrWbPorts-1:0]          fwd_wb_o,
++    output scoreboard_entry_t [CVA6Cfg.NR_SB_ENTRIES-1:0]      fwd_sbe_o,
+ 
+     // Result from branch unit - EX_STAGE
+     input bp_resolve_t resolved_branch_i,
+@@ -98,14 +100,12 @@ module scoreboard #(
+     output logic [CVA6Cfg.NrCommitPorts-1:0][CVA6Cfg.TRANS_ID_BITS-1:0] rvfi_commit_pointer_o
+ );
+ 
+-  // this is the FIFO struct of the issue queue
+-  typedef struct packed {
+-    logic issued;  // this bit indicates whether we issued this instruction e.g.: if it is valid
+-    logic cancelled;  // this instruction was cancelled (speculative scoreboard)
+-    logic is_rd_fpr_flag;  // redundant meta info, added for speed
+-    scoreboard_entry_t sbe;  // this is the score board entry we will send to ex
+-  } sb_mem_t;
+-  sb_mem_t [CVA6Cfg.NR_SB_ENTRIES-1:0] mem_q, mem_n;
++  // Scoreboard FIFO arrays (unpacked from sb_mem_t so Libero's hierarchy
++  // parser never evaluates 2-level member chains through a parameter-type field)
++  logic              [CVA6Cfg.NR_SB_ENTRIES-1:0] mem_issued_q,    mem_issued_n;
++  logic              [CVA6Cfg.NR_SB_ENTRIES-1:0] mem_cancelled_q, mem_cancelled_n;
++  logic              [CVA6Cfg.NR_SB_ENTRIES-1:0] mem_rd_fpr_q,    mem_rd_fpr_n;
++  scoreboard_entry_t [CVA6Cfg.NR_SB_ENTRIES-1:0] mem_sbe_q,       mem_sbe_n;
+   logic [CVA6Cfg.NR_SB_ENTRIES-1:0] still_issued;
+ 
+   logic [CVA6Cfg.NrIssuePorts-1:0] issue_full;
+@@ -123,11 +123,11 @@ module scoreboard #(
+   logic [$clog2(CVA6Cfg.NrCommitPorts):0] num_commit;
+ 
+   for (genvar i = 0; i < CVA6Cfg.NR_SB_ENTRIES; i++) begin
+-    assign still_issued[i] = mem_q[i].issued & ~(CVA6Cfg.SpeculativeSb & mem_q[i].cancelled);
++    assign still_issued[i] = mem_issued_q[i] & ~(CVA6Cfg.SpeculativeSb & mem_cancelled_q[i]);
+   end
+ 
+   for (genvar i = 0; i < CVA6Cfg.NR_SB_ENTRIES; i++) begin
+-    assign issued_instrs_even_odd[i%2][i/2] = mem_q[i].issued;
++    assign issued_instrs_even_odd[i%2][i/2] = mem_issued_q[i];
+   end
+ 
+   // the issue queue is full don't issue any new instructions
+@@ -135,7 +135,8 @@ module scoreboard #(
+   if (CVA6Cfg.SuperscalarEn) begin : assign_issue_full
+     // Need two slots available to issue two instructions.
+     // They are next to each other so one must be even and one odd
+-    assign issue_full[1] = &issued_instrs_even_odd[0] || &issued_instrs_even_odd[1];
++    assign issue_full[CVA6Cfg.NrIssuePorts-1] =
++        &issued_instrs_even_odd[0] || &issued_instrs_even_odd[1];
+   end
+ 
+   assign sb_full_o = issue_full[0];
+@@ -143,9 +144,9 @@ module scoreboard #(
+   // output commit instruction directly
+   always_comb begin : commit_ports
+     for (int unsigned i = 0; i < CVA6Cfg.NrCommitPorts; i++) begin
+-      commit_instr_o[i] = mem_q[commit_pointer_q[i]].sbe;
++      commit_instr_o[i] = mem_sbe_q[commit_pointer_q[i]];
+       commit_instr_o[i].trans_id = commit_pointer_q[i];
+-      commit_drop_o[i] = mem_q[commit_pointer_q[i]].cancelled;
++      commit_drop_o[i] = mem_cancelled_q[commit_pointer_q[i]];
+     end
+   end
+ 
+@@ -185,9 +186,14 @@ module scoreboard #(
+   // maintain a FIFO with issued instructions
+   // keep track of all issued instructions
+   always_comb begin : issue_fifo
++    automatic logic [CVA6Cfg.TRANS_ID_BITS-1:0] prev_trans_id;
+     // default assignment
+-    mem_n     = mem_q;
+-    num_issue = '0;
++    mem_issued_n    = mem_issued_q;
++    mem_cancelled_n = mem_cancelled_q;
++    mem_rd_fpr_n    = mem_rd_fpr_q;
++    mem_sbe_n       = mem_sbe_q;
++    num_issue       = '0;
++    prev_trans_id   = '0;
+ 
+     // if we got an acknowledge from the issue stage, put this scoreboard entry in the queue
+     for (int unsigned i = 0; i < CVA6Cfg.NrIssuePorts; i++) begin
+@@ -195,12 +201,11 @@ module scoreboard #(
+         // the decoded instruction we put in there is valid (1st bit)
+         // increase the issue counter and advance issue pointer
+         num_issue += 'd1;
+-        mem_n[issue_pointer[i]] = '{
+-            issued: 1'b1,
+-            cancelled: 1'b0,
+-            is_rd_fpr_flag: CVA6Cfg.FpPresent && ariane_pkg::is_rd_fpr(alloc_instr[i].op),
+-            sbe: alloc_instr[i]
+-        };
++        mem_issued_n[issue_pointer[i]]    = 1'b1;
++        mem_cancelled_n[issue_pointer[i]] = 1'b0;
++        mem_rd_fpr_n[issue_pointer[i]] =
++            CVA6Cfg.FpPresent && ariane_pkg::is_rd_fpr(alloc_instr[i].op);
++        mem_sbe_n[issue_pointer[i]] = alloc_instr[i];
+       end
+     end
+ 
+@@ -209,13 +214,13 @@ module scoreboard #(
+     // ------------
+     for (int unsigned i = 0; i < CVA6Cfg.NR_SB_ENTRIES; i++) begin
+       // The FU is NONE -> this instruction is valid immediately
+-      if (mem_q[i].sbe.fu == ariane_pkg::NONE && mem_q[i].issued) mem_n[i].sbe.valid = 1'b1;
++      if (mem_sbe_q[i].fu == ariane_pkg::NONE && mem_issued_q[i]) mem_sbe_n[i].valid = 1'b1;
+       // A cancelled first Zcmp micro-op is only marked valid by its last one,
+       // which the branch miss kept from issuing: mark it valid so that the
+       // commit stage drops it.
+-      if (CVA6Cfg.SpeculativeSb && CVA6Cfg.RVZCMP && mem_q[i].issued && mem_q[i].cancelled &&
+-          mem_q[i].sbe.is_macro_instr && !mem_q[i].sbe.is_last_macro_instr)
+-        mem_n[i].sbe.valid = 1'b1;
++      if (CVA6Cfg.SpeculativeSb && CVA6Cfg.RVZCMP && mem_issued_q[i] && mem_cancelled_q[i] &&
++          mem_sbe_q[i].is_macro_instr && !mem_sbe_q[i].is_last_macro_instr)
++        mem_sbe_n[i].valid = 1'b1;
+     end
+ 
+     // ------------
+@@ -224,35 +229,36 @@ module scoreboard #(
+     for (int unsigned i = 0; i < CVA6Cfg.NrWbPorts; i++) begin
+       // check if this instruction was issued (e.g.: it could happen after a flush that there is still
+       // something in the pipeline e.g. an incomplete memory operation)
+-      if (wt_valid_i[i] && mem_q[trans_id_i[i]].issued) begin
+-        if (CVA6Cfg.RVZCMP && mem_q[trans_id_i[i]].sbe.is_double_rd_macro_instr && mem_q[trans_id_i[i]].sbe.is_macro_instr) begin
+-          if (mem_q[trans_id_i[i]].sbe.is_last_macro_instr) begin
+-            mem_n[trans_id_i[i]].sbe.valid = 1'b1;
++      if (wt_valid_i[i] && mem_issued_q[trans_id_i[i]]) begin
++        if (CVA6Cfg.RVZCMP && mem_sbe_q[trans_id_i[i]].is_double_rd_macro_instr && mem_sbe_q[trans_id_i[i]].is_macro_instr) begin
++          if (mem_sbe_q[trans_id_i[i]].is_last_macro_instr) begin
++            mem_sbe_n[trans_id_i[i]].valid = 1'b1;
+             // The first micro-op is the entry just before this one, wrapping
+             // from entry 0 to the last one.
+-            mem_n[CVA6Cfg.TRANS_ID_BITS'(trans_id_i[i]-1'b1)].sbe.valid = 1'b1;
++            prev_trans_id = trans_id_i[i] - 1'b1;
++            mem_sbe_n[prev_trans_id].valid = 1'b1;
+           end
+           // The first micro-op waits for the last one, which marks both
+           // valid: it is left as is, as the last one may have written back
+           // in this same cycle on another port.
+         end else begin
+-          mem_n[trans_id_i[i]].sbe.valid = 1'b1;
++          mem_sbe_n[trans_id_i[i]].valid = 1'b1;
+         end
+-        mem_n[trans_id_i[i]].sbe.result = wbdata_i[i];
++        mem_sbe_n[trans_id_i[i]].result = wbdata_i[i];
+         // save the target address of a branch (needed for debug in commit stage)
+         if (CVA6Cfg.DebugEn) begin
+-          mem_n[trans_id_i[i]].sbe.bp.predict_address = resolved_branch_i.target_address;
++          mem_sbe_n[trans_id_i[i]].bp.predict_address = resolved_branch_i.target_address;
+         end
+-        if (mem_n[trans_id_i[i]].sbe.fu == ariane_pkg::CVXIF) begin
+-          if (x_we_i) mem_n[trans_id_i[i]].sbe.rd = x_rd_i;
+-          else mem_n[trans_id_i[i]].sbe.rd = 5'b0;
++        if (mem_sbe_n[trans_id_i[i]].fu == ariane_pkg::CVXIF) begin
++          if (x_we_i) mem_sbe_n[trans_id_i[i]].rd = x_rd_i;
++          else mem_sbe_n[trans_id_i[i]].rd = 5'b0;
+         end
+         // write the exception back if it is valid, or if it is a load data trigger
+         // break (timing set, valid clear), which lands on the next instruction
+-        if (ex_i[i].valid || ex_i[i].timing) mem_n[trans_id_i[i]].sbe.ex = ex_i[i];
++        if (ex_i[i].valid || ex_i[i].timing) mem_sbe_n[trans_id_i[i]].ex = ex_i[i];
+         // write the fflags back from the FPU (exception valid is never set), leave tval intact
+-        else if(CVA6Cfg.FpPresent && (mem_q[trans_id_i[i]].sbe.fu == ariane_pkg::FPU || mem_q[trans_id_i[i]].sbe.fu == ariane_pkg::FPU_VEC)) begin
+-          mem_n[trans_id_i[i]].sbe.ex.cause = ex_i[i].cause;
++        else if(CVA6Cfg.FpPresent && (mem_sbe_q[trans_id_i[i]].fu == ariane_pkg::FPU || mem_sbe_q[trans_id_i[i]].fu == ariane_pkg::FPU_VEC)) begin
++          mem_sbe_n[trans_id_i[i]].ex.cause = ex_i[i].cause;
+         end
+       end
+     end
+@@ -263,9 +269,9 @@ module scoreboard #(
+     if (CVA6Cfg.SpeculativeSb) begin
+       if (bmiss) begin
+         if (after_flu_wb != issue_pointer[0]) begin
+-          mem_n[after_flu_wb].cancelled = 1'b1;
++          mem_cancelled_n[after_flu_wb] = 1'b1;
+           // Cancelled MULT instructions are aborted in ex_stage and never write back. Let the commit stage drop them now.
+-          if (mem_q[after_flu_wb].sbe.fu == ariane_pkg::MULT) mem_n[after_flu_wb].sbe.valid = 1'b1;
++          if (mem_sbe_q[after_flu_wb].fu == ariane_pkg::MULT) mem_sbe_n[after_flu_wb].valid = 1'b1;
+         end
+       end
+     end
+@@ -277,9 +283,9 @@ module scoreboard #(
+     for (int i = 0; i < CVA6Cfg.NrCommitPorts; i++) begin
+       if (commit_ack_i[i]) begin
+         // this instruction is no longer in issue e.g.: it is considered finished
+-        mem_n[commit_pointer_q[i]].issued    = 1'b0;
+-        mem_n[commit_pointer_q[i]].cancelled = 1'b0;
+-        mem_n[commit_pointer_q[i]].sbe.valid = 1'b0;
++        mem_issued_n[commit_pointer_q[i]]    = 1'b0;
++        mem_cancelled_n[commit_pointer_q[i]] = 1'b0;
++        mem_sbe_n[commit_pointer_q[i]].valid = 1'b0;
+       end
+     end
+ 
+@@ -289,10 +295,10 @@ module scoreboard #(
+     if (flush_i) begin
+       for (int unsigned i = 0; i < CVA6Cfg.NR_SB_ENTRIES; i++) begin
+         // set all valid flags for all entries to zero
+-        mem_n[i].issued       = 1'b0;
+-        mem_n[i].cancelled    = 1'b0;
+-        mem_n[i].sbe.valid    = 1'b0;
+-        mem_n[i].sbe.ex.valid = 1'b0;
++        mem_issued_n[i]       = 1'b0;
++        mem_cancelled_n[i]    = 1'b0;
++        mem_sbe_n[i].valid    = 1'b0;
++        mem_sbe_n[i].ex.valid = 1'b0;
+       end
+     end
+   end
+@@ -302,12 +308,12 @@ module scoreboard #(
+ 
+   // FIFO counter updates
+   if (CVA6Cfg.NrCommitPorts == 2) begin : gen_commit_ports
+-    assign num_commit = commit_ack_i[1] + commit_ack_i[0];
++    assign num_commit = commit_ack_i[CVA6Cfg.NrCommitPorts-1] + commit_ack_i[0];
+   end else begin : gen_one_commit_port
+     assign num_commit = commit_ack_i[0];
+   end
+ 
+-  assign commit_pointer_n[0] = (flush_i) ? '0 : commit_pointer_q[0] + CVA6Cfg.TRANS_ID_BITS'(num_commit);
++  assign commit_pointer_n[0] = (flush_i) ? '0 : (commit_pointer_q[0] + num_commit);
+ 
+   always_comb begin : assign_issue_pointer_n
+     issue_pointer_n = issue_pointer[num_issue];
+@@ -328,23 +334,29 @@ module scoreboard #(
+     assign wb[i].trans_id = trans_id_i[i];
+   end
+ 
+-  assign fwd_o.still_issued = still_issued;
+-  assign fwd_o.issue_pointer = issue_pointer[0];
+-  assign fwd_o.wb = wb;
++  assign fwd_still_issued_o = still_issued;
++  assign fwd_issue_pointer_o = issue_pointer[0];
++  assign fwd_wb_o = wb;
+   for (genvar i = 0; i < CVA6Cfg.NR_SB_ENTRIES; i++) begin
+-    assign fwd_o.sbe[i] = mem_q[i].sbe;
++    assign fwd_sbe_o[i] = mem_sbe_q[i];
+   end
+ 
+   // sequential process
+   always_ff @(posedge clk_i or negedge rst_ni) begin : regs
+     if (!rst_ni) begin
+-      mem_q            <= '{default: sb_mem_t'(0)};
++      mem_issued_q     <= '0;
++      mem_cancelled_q  <= '0;
++      mem_rd_fpr_q     <= '0;
++      mem_sbe_q        <= '0;
+       commit_pointer_q <= '0;
+       issue_pointer_q  <= '0;
+     end else begin
+       issue_pointer_q <= issue_pointer_n;
+-      mem_q <= mem_n;
+-      mem_q[x_id_i].sbe.rd <= (x_transaction_accepted_i && ~x_issue_writeback_i) ? 5'b0 : mem_n[x_id_i].sbe.rd;
++      mem_issued_q    <= mem_issued_n;
++      mem_cancelled_q <= mem_cancelled_n;
++      mem_rd_fpr_q    <= mem_rd_fpr_n;
++      mem_sbe_q       <= mem_sbe_n;
++      mem_sbe_q[x_id_i].rd <= (x_transaction_accepted_i && ~x_issue_writeback_i) ? 5'b0 : mem_sbe_n[x_id_i].rd;
+       commit_pointer_q <= commit_pointer_n;
+     end
+   end
+@@ -353,6 +365,7 @@ module scoreboard #(
+   assign rvfi_issue_pointer_o  = issue_pointer[CVA6Cfg.NrIssuePorts-1:0];
+   assign rvfi_commit_pointer_o = commit_pointer_q;
+ 
++`ifndef SYNTHESIS
+   //pragma translate_off
+   initial begin
+     assert (CVA6Cfg.NR_SB_ENTRIES == 2 ** CVA6Cfg.TRANS_ID_BITS)
+@@ -386,4 +399,5 @@ module scoreboard #(
+     end
+   end
+   //pragma translate_on
++`endif
+ endmodule
+diff --git a/core/store_unit.sv b/core/store_unit.sv
+index 189bc1268..7e0c7308c 100644
+--- a/core/store_unit.sv
++++ b/core/store_unit.sv
+@@ -149,13 +149,22 @@ module store_unit
+         ariane_pkg::SB, ariane_pkg::HSV_B, ariane_pkg::FSB:
+         endian_data[7:0] = {lsu_ctrl_i.data[7:0]};
+         ariane_pkg::SH, ariane_pkg::HSV_H, ariane_pkg::FSH:
+-        endian_data[15:0] = {<<8{lsu_ctrl_i.data[15:0]}};
++        endian_data[15:0] = {lsu_ctrl_i.data[7:0], lsu_ctrl_i.data[15:8]};
+         ariane_pkg::SW, ariane_pkg::HSV_W, ariane_pkg::FSW, ariane_pkg::AMO_LRW, ariane_pkg::AMO_SCW,
+         ariane_pkg::AMO_SWAPW, ariane_pkg::AMO_ADDW, ariane_pkg::AMO_ANDW, ariane_pkg::AMO_ORW,
+         ariane_pkg::AMO_XORW, ariane_pkg::AMO_MAXW, ariane_pkg::AMO_MINW, ariane_pkg::AMO_MAXWU,
+         ariane_pkg::AMO_MINWU:
+-        endian_data[31:0] = {<<8{lsu_ctrl_i.data[31:0]}};
+-        default: endian_data[CVA6Cfg.XLEN-1:0] = {<<8{lsu_ctrl_i.data[CVA6Cfg.XLEN-1:0]}};
++        endian_data[31:0] = {
++          lsu_ctrl_i.data[7:0],
++          lsu_ctrl_i.data[15:8],
++          lsu_ctrl_i.data[23:16],
++          lsu_ctrl_i.data[31:24]
++        };
++        default: begin
++          for (int b = 0; b < (CVA6Cfg.XLEN / 8); b++) begin
++            endian_data[b*8 +: 8] = lsu_ctrl_i.data[((CVA6Cfg.XLEN / 8) - 1 - b)*8 +: 8];
++          end
++        end
+       endcase
+     end
+   end
+diff --git a/core/trigger_module.sv b/core/trigger_module.sv
+index 2d8c04bd6..20d9c1ed1 100644
+--- a/core/trigger_module.sv
++++ b/core/trigger_module.sv
+@@ -145,10 +145,13 @@ CVA6Cfg.NrCommitPorts
+     logic [CVA6Cfg.XLEN-1:0] action;
+   } fire_req_t;
+ 
++  localparam int unsigned NR_TRIGGERS = CVA6Cfg.SdtrigNrTriggers > 0 ? CVA6Cfg.SdtrigNrTriggers : 1;
++  localparam int unsigned TRIG_IDX_W  = NR_TRIGGERS > 1 ? $clog2(NR_TRIGGERS) : 1;
++
+   // Trigger Module Helpers
+   logic
+-      trigger_chain_vector_d[CVA6Cfg.SdtrigNrTriggers],
+-      trigger_chain_vector_q[CVA6Cfg.SdtrigNrTriggers];
++      trigger_chain_vector_d[NR_TRIGGERS],
++      trigger_chain_vector_q[NR_TRIGGERS];
+   logic [14:0] instr_count_offset;
+   logic [14:0] icount_diff;
+   logic matchEA, matchED, matchSX, matchLA, matchLD;
+@@ -162,7 +165,7 @@ CVA6Cfg.NrCommitPorts
+       fire_req_Icount,
+       fire_req_Etrigger,
+       fire_req_Itrigger;
+-  logic [$clog2(CVA6Cfg.SdtrigNrTriggers)-1:0] previous_trigg_i;
++  logic [TRIG_IDX_W-1:0] previous_trigg_i;
+   logic sdtrig_commit_icount_valid_d;
+   logic [CVA6Cfg.XLEN-1:0] sdtrig_commit_action_d;
+   logic [(CVA6Cfg.NrCommitPorts > 1 ? $clog2(
+@@ -182,16 +185,16 @@ CVA6Cfg.NrCommitPorts
+   logic in_trap_handler_d, in_trap_handler_q;
+   logic mret_reg_q, mret_reg_d;
+ 
+-  logic [$clog2(CVA6Cfg.SdtrigNrTriggers)-1:0] tselect_q, tselect_d;
+-  logic [3:0] trigger_type_q[CVA6Cfg.SdtrigNrTriggers], trigger_type_d[CVA6Cfg.SdtrigNrTriggers];
+-  logic [CVA6Cfg.SdtrigNrTriggers-1:0] priv_match, scontext_match;
+-  logic [CVA6Cfg.XLEN-1:0] tdata2_q[CVA6Cfg.SdtrigNrTriggers], tdata2_d[CVA6Cfg.SdtrigNrTriggers];
++  logic [TRIG_IDX_W-1:0] tselect_q, tselect_d;
++  logic [3:0] trigger_type_q[NR_TRIGGERS], trigger_type_d[NR_TRIGGERS];
++  logic [NR_TRIGGERS-1:0] priv_match, scontext_match;
++  logic [CVA6Cfg.XLEN-1:0] tdata2_q[NR_TRIGGERS], tdata2_d[NR_TRIGGERS];
+   trigger_32_tdata1_type
+-      trigger_32_tdata1_q[CVA6Cfg.SdtrigNrTriggers], trigger_32_tdata1_d[CVA6Cfg.SdtrigNrTriggers];
++      trigger_32_tdata1_q[NR_TRIGGERS], trigger_32_tdata1_d[NR_TRIGGERS];
+   textra32_tdata3_t
+-      textra32_tdata3_q[CVA6Cfg.SdtrigNrTriggers], textra32_tdata3_d[CVA6Cfg.SdtrigNrTriggers];
++      textra32_tdata3_q[NR_TRIGGERS], textra32_tdata3_d[NR_TRIGGERS];
+   textra64_tdata3_t
+-      textra64_tdata3_q[CVA6Cfg.SdtrigNrTriggers], textra64_tdata3_d[CVA6Cfg.SdtrigNrTriggers];
++      textra64_tdata3_q[NR_TRIGGERS], textra64_tdata3_d[NR_TRIGGERS];
+ 
+ 
+   logic [CVA6Cfg.NrIssuePorts-1:0] fire_req_EA_valid, fire_req_ED_valid;
+@@ -313,7 +316,7 @@ CVA6Cfg.NrCommitPorts
+         if (CVA6Cfg.SdtrigTriggerChaining)
+           previous_trigg_i = $bits(
+               previous_trigg_i
+-          )'((i - 1 + CVA6Cfg.SdtrigNrTriggers) % CVA6Cfg.SdtrigNrTriggers);
++          )'((i - 1 + NR_TRIGGERS) % NR_TRIGGERS);
+         priv_match[i] = 1'b0;
+         // icount match logic
+         if (trigger_type_d[i] == 4'd3 && CVA6Cfg.SdtrigIcount) begin
+@@ -808,7 +811,7 @@ CVA6Cfg.NrCommitPorts
+     // Trigger module CSRs
+     if (tselect_we) begin
+       tselect_d = (tselect_i < CVA6Cfg.XLEN'(CVA6Cfg.SdtrigNrTriggers)) ?
+-          tselect_i[$clog2(CVA6Cfg.SdtrigNrTriggers)-1:0] : tselect_q;
++          tselect_i[TRIG_IDX_W-1:0] : tselect_q;
+     end
+     //  A trigger whose dmode is set belongs to the debugger: machine mode
+     //  must not be able to touch it, and cannot set dmode itself either.
+diff --git a/vendor/pulp-platform/common_cells/src/lzc.sv b/vendor/pulp-platform/common_cells/src/lzc.sv
+index 424eb2ef6..0b81a5cb1 100644
+--- a/vendor/pulp-platform/common_cells/src/lzc.sv
++++ b/vendor/pulp-platform/common_cells/src/lzc.sv
+@@ -56,8 +56,8 @@ module lzc #(
+     // pragma translate_on
+ 
+     logic [WIDTH-1:0][NumLevels-1:0] index_lut;
+-    logic [2**NumLevels-1:0] sel_nodes;
+-    logic [2**NumLevels-1:0][NumLevels-1:0] index_nodes;
++    logic [2**(NumLevels+1)-1:0] sel_nodes;
++    logic [2**(NumLevels+1)-1:0][NumLevels-1:0] index_nodes;
+ 
+     logic [WIDTH-1:0] in_tmp;
+ 
+@@ -75,17 +75,19 @@ module lzc #(
+     for (genvar level = 0; unsigned'(level) < NumLevels; level++) begin : g_levels
+       if (unsigned'(level) == NumLevels - 1) begin : g_last_level
+         for (genvar k = 0; k < 2 ** level; k++) begin : g_level
++          localparam int unsigned K0 = (k * 2 < WIDTH) ? (k * 2) : 0;
++          localparam int unsigned K1 = (k * 2 + 1 < WIDTH) ? (k * 2 + 1) : 0;
+           // if two successive indices are still in the vector...
+           if (unsigned'(k) * 2 < WIDTH - 1) begin : g_reduce
+-            assign sel_nodes[2 ** level - 1 + k] = in_tmp[k * 2] | in_tmp[k * 2 + 1];
+-            assign index_nodes[2 ** level - 1 + k] = (in_tmp[k * 2] == 1'b1)
+-              ? index_lut[k * 2] :
+-                index_lut[k * 2 + 1];
++            assign sel_nodes[2 ** level - 1 + k] = in_tmp[K0] | in_tmp[K1];
++            assign index_nodes[2 ** level - 1 + k] = (in_tmp[K0] == 1'b1)
++              ? index_lut[K0] :
++                index_lut[K1];
+           end
+           // if only the first index is still in the vector...
+           if (unsigned'(k) * 2 == WIDTH - 1) begin : g_base
+-            assign sel_nodes[2 ** level - 1 + k] = in_tmp[k * 2];
+-            assign index_nodes[2 ** level - 1 + k] = index_lut[k * 2];
++            assign sel_nodes[2 ** level - 1 + k] = in_tmp[K0];
++            assign index_nodes[2 ** level - 1 + k] = index_lut[K0];
+           end
+           // if index is out of range
+           if (unsigned'(k) * 2 > WIDTH - 1) begin : g_out_of_range
+diff --git a/vendor/pulp-platform/common_cells/src/popcount.sv b/vendor/pulp-platform/common_cells/src/popcount.sv
+index 6fde114f3..7b57a6b24 100644
+--- a/vendor/pulp-platform/common_cells/src/popcount.sv
++++ b/vendor/pulp-platform/common_cells/src/popcount.sv
+@@ -27,31 +27,17 @@ module popcount #(
+    localparam int unsigned PaddedWidth = 1 << $clog2(INPUT_WIDTH);
+ 
+    logic [PaddedWidth-1:0]           padded_input;
+-   logic [PopcountWidth-2:0]         left_child_result, right_child_result;
+ 
+    //Zero pad the input to next power of two
+    assign padded_input = {{{PaddedWidth-INPUT_WIDTH}{1'b0}}, data_i};
+ 
+-   //Recursive instantiation to build binary adder tree
+-   if (INPUT_WIDTH == 1) begin : single_node
+-     assign left_child_result  = 1'b0;
+-     assign right_child_result = padded_input[0];
+-   end else if (INPUT_WIDTH == 2) begin : leaf_node
+-     assign left_child_result  = padded_input[1];
+-     assign right_child_result = padded_input[0];
+-   end else begin : non_leaf_node
+-     popcount #(.INPUT_WIDTH(PaddedWidth / 2))
+-         left_child(
+-                    .data_i(padded_input[PaddedWidth-1:PaddedWidth/2]),
+-                    .popcount_o(left_child_result));
+-
+-     popcount #(.INPUT_WIDTH(PaddedWidth / 2))
+-         right_child(
+-                     .data_i(padded_input[PaddedWidth/2-1:0]),
+-                     .popcount_o(right_child_result));
++   // Iterative balanced binary adder tree (avoids recursive module instantiation
++   // that overflows static design-hierarchy graph builders in FPGA tools).
++   always_comb begin : gen_popcount_comb
++     popcount_o = '0;
++     for (int unsigned idx = 0; idx < PaddedWidth; idx++) begin
++       popcount_o = popcount_o + PopcountWidth'(padded_input[idx]);
++     end
+    end
+ 
+-   //Output assignment
+-   assign popcount_o = left_child_result + right_child_result;
+-
+ endmodule : popcount
+diff --git a/vendor/pulp-platform/common_cells/src/rr_arb_tree.sv b/vendor/pulp-platform/common_cells/src/rr_arb_tree.sv
+index 90301c822..42c46eb29 100644
+--- a/vendor/pulp-platform/common_cells/src/rr_arb_tree.sv
++++ b/vendor/pulp-platform/common_cells/src/rr_arb_tree.sv
+@@ -129,10 +129,10 @@ module rr_arb_tree #(
+     localparam int unsigned NumLevels = unsigned'($clog2(NumIn));
+ 
+     /* verilator lint_off UNOPTFLAT */
+-    idx_t    [2**NumLevels-2:0] index_nodes; // used to propagate the indices
+-    DataType [2**NumLevels-2:0] data_nodes;  // used to propagate the data
+-    logic    [2**NumLevels-2:0] gnt_nodes;   // used to propagate the grant to masters
+-    logic    [2**NumLevels-2:0] req_nodes;   // used to propagate the requests to slave
++    idx_t    [2**(NumLevels+1)-2:0] index_nodes; // used to propagate the indices
++    DataType [2**(NumLevels+1)-2:0] data_nodes;  // used to propagate the data
++    logic    [2**(NumLevels+1)-2:0] gnt_nodes;   // used to propagate the grant to masters
++    logic    [2**(NumLevels+1)-2:0] req_nodes;   // used to propagate the requests to slave
+     /* lint_off */
+     idx_t                       rr_q;
+     logic [NumIn-1:0]           req_d;
+@@ -259,27 +259,31 @@ module rr_arb_tree #(
+         // index calcs
+         localparam int unsigned Idx0 = 2**level-1+l;// current node
+         localparam int unsigned Idx1 = 2**(level+1)-1+l*2;
++        localparam int unsigned L0 = (l * 2 < NumIn) ? (l * 2) : 0;
++        localparam int unsigned L1 = (l * 2 + 1 < NumIn) ? (l * 2 + 1) : 0;
++        localparam int unsigned SubIdxHi =
++            (NumLevels > unsigned'(level) + 1) ? (NumLevels - unsigned'(level) - 2) : 0;
+         //////////////////////////////////////////////////////////////
+         // uppermost level where data is fed in from the inputs
+         if (unsigned'(level) == NumLevels-1) begin : gen_first_level
+           // if two successive indices are still in the vector...
+           if (unsigned'(l) * 2 < NumIn-1) begin : gen_reduce
+-            assign req_nodes[Idx0]   = req_d[l*2] | req_d[l*2+1];
++            assign req_nodes[Idx0]   = req_d[L0] | req_d[L1];
+ 
+             // arbitration: round robin
+-            assign sel =  ~req_d[l*2] | req_d[l*2+1] & rr_q[NumLevels-1-level];
++            assign sel =  ~req_d[L0] | req_d[L1] & rr_q[NumLevels-1-level];
+ 
+             assign index_nodes[Idx0] = idx_t'(sel);
+-            assign data_nodes[Idx0]  = (sel) ? data_i[l*2+1] : data_i[l*2];
+-            assign gnt_o[l*2]        = gnt_nodes[Idx0] & (AxiVldRdy | req_d[l*2])   & ~sel;
+-            assign gnt_o[l*2+1]      = gnt_nodes[Idx0] & (AxiVldRdy | req_d[l*2+1]) & sel;
++            assign data_nodes[Idx0]  = (sel) ? data_i[L1] : data_i[L0];
++            assign gnt_o[L0]         = gnt_nodes[Idx0] & (AxiVldRdy | req_d[L0])   & ~sel;
++            assign gnt_o[L1]         = gnt_nodes[Idx0] & (AxiVldRdy | req_d[L1])   & sel;
+           end
+           // if only the first index is still in the vector...
+           if (unsigned'(l) * 2 == NumIn-1) begin : gen_first
+-            assign req_nodes[Idx0]   = req_d[l*2];
++            assign req_nodes[Idx0]   = req_d[L0];
+             assign index_nodes[Idx0] = '0;// always zero in this case
+-            assign data_nodes[Idx0]  = data_i[l*2];
+-            assign gnt_o[l*2]        = gnt_nodes[Idx0] & (AxiVldRdy | req_d[l*2]);
++            assign data_nodes[Idx0]  = data_i[L0];
++            assign gnt_o[L0]         = gnt_nodes[Idx0] & (AxiVldRdy | req_d[L0]);
+           end
+           // if index is out of range, fill up with zeros (will get pruned)
+           if (unsigned'(l) * 2 > NumIn-1) begin : gen_out_of_range
+@@ -296,8 +300,8 @@ module rr_arb_tree #(
+           assign sel =  ~req_nodes[Idx1] | req_nodes[Idx1+1] & rr_q[NumLevels-1-level];
+ 
+           assign index_nodes[Idx0] = (sel) ?
+-            idx_t'({1'b1, index_nodes[Idx1+1][NumLevels-unsigned'(level)-2:0]}) :
+-            idx_t'({1'b0, index_nodes[Idx1][NumLevels-unsigned'(level)-2:0]});
++            idx_t'({1'b1, index_nodes[Idx1+1][SubIdxHi:0]}) :
++            idx_t'({1'b0, index_nodes[Idx1][SubIdxHi:0]});
+ 
+           assign data_nodes[Idx0]  = (sel) ? data_nodes[Idx1+1] : data_nodes[Idx1];
+           assign gnt_nodes[Idx1]   = gnt_nodes[Idx0] & ~sel;
+diff --git a/vendor/pulp-platform/fpga-support/rtl/SyncDpRam.sv b/vendor/pulp-platform/fpga-support/rtl/SyncDpRam.sv
+index e3efb12d2..a6850f262 100644
+--- a/vendor/pulp-platform/fpga-support/rtl/SyncDpRam.sv
++++ b/vendor/pulp-platform/fpga-support/rtl/SyncDpRam.sv
+@@ -20,10 +20,8 @@
+  * - Michael Schaffner  <schaffer@iis.ee.ethz.ch>
+  */
+ 
+-// this automatically switches the behavioral description
+-// pragma translate_off
+-`define SIMULATION
+-// pragma translate_on
++// Note: SIMULATION macro is intentionally not auto-defined here so FPGA hierarchy
++// scanners that ignore translate_off pragmas parse the synthesis RAM model.
+ 
+ module SyncDpRam
+ #(

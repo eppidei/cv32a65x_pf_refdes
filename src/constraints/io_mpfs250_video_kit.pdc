@@ -1,0 +1,29 @@
+# ==============================================================================
+# I/O Physical Design Constraints (PDC)
+# Target Board : MPFS250 Video Kit
+# Family / Die : PolarFireSoC / MPFS250TS / Package: FCG1152 / 1.05V / IND
+# Top Modules  : CPU_SYS_OPTIMIZED & CPU_SYS_ORIG
+# ==============================================================================
+# BOARD CLOCK, RESET & JTAG NOTES:
+#   1. Reference Clock (REF_CLK_PAD_P = AF29, REF_CLK_PAD_N = AF30, 148.5 MHz):
+#      Uses dedicated differential transceiver reference clock pads AF29/AF30
+#      routed via PF_XCVR_REF_CLK_C0:FAB_REF_CLK into PF_CCC_MPFS_FAST (72 MHz)
+#      or PF_CCC_MPFS_ORIG (45 MHz).
+#
+#   2. Reset Architecture:
+#      CORERESET_PF_C0 is driven by PFSOC_INIT_MONITOR_C0 (FABRIC_POR_N +
+#      DEVICE_INIT_DONE) and PF_CCC PLL_LOCK_0, with board hardware reset via
+#      DEVRST_N and JTAG debug reset via ndmreset.
+#
+#   3. JTAG Debug Ports (TCK, TMS, TDI, TDO, TRSTB):
+#      Routed internally through COREJTAGDEBUG_C0 (dedicated UJTAG macro) and
+#      constrained at 30 MHz in cv32a65x_jtag_cdc.sdc.
+# ==============================================================================
+
+set_io -port_name {REF_CLK_PAD_N} \
+    -pin_name AF30                \
+    -DIRECTION INPUT
+
+set_io -port_name {REF_CLK_PAD_P} \
+    -pin_name AF29                \
+    -DIRECTION INPUT

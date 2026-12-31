@@ -1,0 +1,36 @@
+# ==============================================================================
+# I/O Physical Design Constraints (PDC)
+# Target Board : MPF300 Video Kit
+# Family / Die : PolarFire / MPF300T (or MPF300TS) / Package: FCG1152 / 1.05V
+# Top Modules  : CPU_SYS_VIDEO_OPTIMIZED & CPU_SYS_VIDEO_ORIG
+# ==============================================================================
+# BOARD CLOCK, RESET & JTAG NOTES:
+#   1. Reference Clock (CLK_IN -> Pin AH24, 27 MHz, Bank 1 LVCMOS18):
+#      Drives PF_CCC_VIDEO_FAST (72 MHz) or PF_CCC_VIDEO_ORIG (45 MHz) via CLKINT.
+#
+#   2. External Reset (EXT_RST_N -> Pin AL27, Active-Low User Fabric Reset):
+#      Pin AL27 (Bank 1 = 1.8V LVCMOS18) is connected to active-low pushbutton SW3.
+#
+#   3. JTAG Debug Ports (TCK, TMS, TDI, TDO, TRSTB):
+#      Routed internally through COREJTAGDEBUG_C0 (dedicated UJTAG macro) and
+#      constrained at 30 MHz in cv32a65x_jtag_cdc.sdc.
+# ==============================================================================
+
+set_iobank -bank_name Bank4  \
+    -vcci 2.50               \
+    -fixed true              \
+    -update_iostd true
+
+# On-board 27 MHz Oscillator -> Pin AH24 (Bank 1, 1.8V LVCMOS18)
+set_io -port_name {CLK_IN}     \
+    -pin_name AH24             \
+    -fixed true                \
+    -io_std LVCMOS18           \
+    -DIRECTION INPUT
+
+# User Fabric Reset Pushbutton SW3 (Active-Low) -> Pin AL27 (Bank 1, 1.8V LVCMOS18)
+set_io -port_name {EXT_RST_N}  \
+    -pin_name AL27             \
+    -fixed true                \
+    -io_std LVCMOS18           \
+    -DIRECTION INPUT

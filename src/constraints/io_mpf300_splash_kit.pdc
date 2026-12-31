@@ -1,0 +1,53 @@
+# ==============================================================================
+# I/O Physical Design Constraints (PDC)
+# Target Board : MPF300 Splash Kit
+# Family / Die : PolarFire / MPF300T (or MPF300TS) / Package: FCG484 / 1.05V
+# Top Modules  : CPU_SYS_SPLASH_OPTIMIZED & CPU_SYS_SPLASH_ORIG
+# ==============================================================================
+# BOARD CLOCK, RESET & JTAG NOTES:
+#   1. Reference Clock (REF_CLK_0 -> Pin H7, 50 MHz LVCMOS33, Bank 4 = 3.30V):
+#      Driven by the on-board 50 MHz oscillator on Bank 4 (3.30V) and routed
+#      via CLKINT into PF_CCC_SPLASH_FAST (72 MHz) or PF_CCC_SPLASH_ORIG (45 MHz).
+#
+#   2. External User Reset (EXT_RST_N -> Pin N4, Active-Low USER_RESETN, Bank 4):
+#      Connected to user reset pushbutton USER_RESETN (LVCMOS33).
+#      CORERESET_PF_C0 monitors PF_INIT_MONITOR_C0:BANK_4_VDDI_STATUS so fabric
+#      reset releases only after Bank 4 power, POR, INIT_DONE, and PLL lock.
+#
+#   3. JTAG Debug Ports (TCK, TMS, TDI, TDO, TRSTB):
+#      Routed internally through COREJTAGDEBUG_C0 (dedicated UJTAG macro); do
+#      not add external set_io pin assignments for JTAG ports.
+# ==============================================================================
+
+# ------------------------------------------------------------------------------
+# I/O Bank Voltage Settings (3.3V GPIO Banks)
+# ------------------------------------------------------------------------------
+set_iobank -bank_name Bank2 \
+    -vcci 3.30              \
+    -fixed true
+
+set_iobank -bank_name Bank4 \
+    -vcci 3.30              \
+    -fixed true
+
+set_iobank -bank_name Bank5 \
+    -vcci 3.30              \
+    -fixed true
+
+# ------------------------------------------------------------------------------
+# Active System Clock & User Reset Pins (Bank 4 = 3.30V LVCMOS33)
+# ------------------------------------------------------------------------------
+
+# On-board 50 MHz Oscillator -> Pin H7 (Bank 4, LVCMOS33)
+set_io -port_name {REF_CLK_0} \
+    -pin_name H7              \
+    -fixed true               \
+    -io_std LVCMOS33          \
+    -DIRECTION INPUT
+
+# User Reset Pushbutton USER_RESETN (Active-Low) -> Pin N4 (Bank 4, LVCMOS33)
+set_io -port_name {EXT_RST_N} \
+    -pin_name N4              \
+    -fixed true               \
+    -io_std LVCMOS33          \
+    -DIRECTION INPUT
