@@ -59,6 +59,8 @@ Post-layout metrics on **`MPF300T-1FCG484E`** (`CPU_SYS_SPLASH_OPTIMIZED`, `1.05
 
 > \* `i_cva6` includes the 6 programmable `Zihpm` event counters (`perf_counters_i`: `1,310` 4LUTs, `432` DFFs, `1` uSRAM, `2.64 mW`) and 8-entry M-mode PMP (`pmp_data_if` + `pmp_fetch_check`: `628` combinational 4LUTs + CSRs); without `Zihpm` counters (`PerfCounterEn = 0`), the standalone dual-issue `RV32IMCB + Zcb + 8-PMP` core uses **`26,773` 4LUTs (`8.94%`)**, **`5,858` DFFs (`1.96%`)**, and **`77.79 mW`** dynamic power. Post-layout multi-corner timing at `72.0 MHz` closes with **`+1.308 ns` setup slack** ($F_{\max} = 80.35\text{ MHz}$, `12.446 ns` min period) and **`+0.103 ns` hold slack** (`0` violations across all corners).
 
+See **[Hardware Architecture & Memory Map](docs/ARCHITECTURE.md#6-post-layout-resource-utilization-timing--power-estimation)** for the stage-by-stage resource, timing, and SmartPower rail breakdown.
+
 ---
 
 ## PolarFire Processor Family Comparison (`cv32e40x` vs. `cv32a60x` vs. `cv32a65x`)
@@ -68,9 +70,9 @@ Measured on the same **`MPF300T-1FCG484E` Splash Kit** over the same 32-bit AXI4
 | Metric (`MPF300T`, `1.05V`, `-1`) | `cv32e40x` *(4-Stage In-Order)* | `cv32a60x` *(6-Stage Single-Issue)* | `cv32a65x` *(6-Stage Dual-Issue Superscalar)* |
 | :--- | :---: | :---: | :---: |
 | **ISA & PMP** | `RV32IMC` (`0` PMP) | `RV32IMCB` + `Zcb` + `CV-X-IF` (`0` PMP) | `RV32IMCB` + `Zcb` + `CV-X-IF` + **`8`-Entry PMP** |
-| **Clock / Post-Layout $F_{\max}$** | **`108 MHz`** / `133.4 MHz` | **`90 MHz`** / `104.9 MHz` | **`72 MHz`** / `80.3 MHz` |
-| **CPU Core (`4LUT / DFF / uSRAM / Math`)** | `7,760` / `2,695` / `0` / `4` | `14,011` / `4,017` / `12` / `4` | `28,083` / `6,290` / `33` / `4` |
-| **CPU Core Dynamic Power** | `37.64 mW` (`0.35 mW/MHz`) | `51.09 mW` (`0.57 mW/MHz`) | `80.43 mW` (`1.12 mW/MHz`) |
+| **Clock / Post-Layout $F_{\max}$** | `108 MHz` / `133.4 MHz` | `90 MHz` / `104.9 MHz` | **`72 MHz` / `80.35 MHz`** |
+| **CPU Core (`4LUT / DFF / uSRAM / Math`)** | `7,760` / `2,695` / `0` / `4` | `14,011` / `4,017` / `12` / `4` | **`28,083` / `6,290` / `33` / `4`** |
+| **CPU Core Dynamic Power** | `37.64 mW` (`0.35 mW/MHz`) | `51.09 mW` (`0.57 mW/MHz`) | **`80.43 mW` (`1.12 mW/MHz`)** |
 | **Benchmark `arch_score_per_mhz` *(Rel / Dbg)*** | `78` | `77 / 82` | **`110 / 112` (`+43%` per MHz)** |
 | **Benchmark `family_perf_score` *(Wall-Clock)*** | **`842`** (`@ 108 MHz`) | `693 / 738` (`@ 90 MHz`) | **`792 / 806` (`@ 72 MHz`, `+14%` vs. `60x`)** |
 

@@ -64,7 +64,7 @@ Auto-detects **`72 MHz` Optimized (`CVXIF_COPRO_EN = 0`)** vs. **`45 MHz` Full `
 | `k2_int32_matmul` | `8×8` 32-bit integer matrix multiply (`32,768` MACs) | `1,001 / 1,026 kMAC/s` (`13,908 / 14,250 MAC/MHz`, `0.111 / 0.114 IPC`) | `1`-cycle `MACC_PA` `MUL` + 64-bit 2-beat burst AXI4 instruction fetch |
 | `k3_dsp_q31_fir` | `32`-tap Q1.31 fractional DSP FIR filter (`32,768` MACs) | `1,100 / 1,107 kMAC/s` (`15,285 / 15,375 MAC/MHz`, `0.128 / 0.129 IPC`) | `1`-cycle `MULH` upper-word DSP datapath + dual-ALU address/loop overlap |
 | `k4_div_radix_gcd` | Euclidean GCD & base-10 radix conversion (`7,595` ops) | `1,041 / 1,122 kops/s` (`14,467 / 15,583 ops/MHz`, `0.107 / 0.115 IPC`) | Serial `DIVU`/`REMU`/`REM` + dual-ALU loop control |
-| `k5_axi_mem_crc` | Sequential 32-bit LSRAM Read, Write, Copy & CRC-32 (`66,560` ops) | `2,898 / 2,827 kops/s` (`16 MB/s` Rd, `19 MB/s` Wr, `18 MB/s` Copy) | `OBI -> AXI4 -> CoreAXI4Interconnect -> PF_SRAM_AHBL_AXI` + 2-entry Store Buffer |
+| `k5_axi_mem_crc` | Sequential 32-bit LSRAM Read, Write, Copy & CRC-32 (`66,560` ops) | `2,898 / 2,827 kops/s` (`40,261 / 39,265 ops/MHz`, `16 MB/s` Rd, `19 MB/s` Wr, `18 MB/s` Copy) | `OBI -> AXI4 -> CoreAXI4Interconnect -> PF_SRAM_AHBL_AXI` + 2-entry Store Buffer |
 | `k6_irq_latency` | `64` vectored CLINT `MSIP` traps | `51.2 / 50.3 kIRQ/s` (`1,325 / 1,349` cyc round-trip = `18.40 / 18.74 us`) | End-to-end 256B-vectored interrupt entry (`521` cyc), context save/restore & `mret` (`694` cyc) |
 
 ### Verified MPF300 Splash Kit Hardware Baseline (`CPU_SYS_SPLASH_OPTIMIZED` @ `72.0 MHz`)
@@ -88,7 +88,7 @@ All three reference designs were synthesized, placed, routed, SmartPower-profile
 | **Microarchitecture** | 4-stage in-order (`IF/ID/EX/WB`), static branch prediction | 6-stage single-issue, 4-entry scoreboard, 32-entry BHT + 2-RAS | **6-stage dual-issue superscalar**, 8-entry speculative scoreboard, 32-BHT + 2-RAS |
 | **ISA & Hardware Security** | `RV32IMC` + `Zicsr` + `Zifencei` + `Zihpm` (`0` PMP) | `RV32IMCB` (`Zba/b/c/s`) + `Zcb` + `Zicsr` + `Zifencei` + `Zihpm` + `CV-X-IF` (`0` PMP) | `RV32IMCB` (`Zba/b/c/s`) + `Zcb` + `Zicsr` + `Zifencei` + `Zihpm` + `CV-X-IF` + **`8`-Entry PMP** |
 | **OBI Instruction Fetch Bus** | `32-bit` single-beat AXI4 | `32-bit` single-beat AXI4 | **`64-bit` (`2 × 32-bit` AXI4 `INCR` burst)** |
-| **Verified Fabric Clock / Post-Layout $F_{\max}$** | **`108.0 MHz`** / **`133.4 MHz`** (`+1.630 ns` slack) | **`90.0 MHz`** / **`104.9 MHz`** (`+1.439 ns` slack) | **`72.0 MHz`** / **`80.3 MHz`** (`+1.308 ns` slack) |
+| **Verified Fabric Clock / Post-Layout $F_{\max}$** | **`108.0 MHz`** / **`133.4 MHz`** (`+1.630 ns` slack) | **`90.0 MHz`** / **`104.9 MHz`** (`+1.439 ns` slack) | **`72.0 MHz`** / **`80.35 MHz`** (`+1.308 ns` slack) |
 | **Secondary (`*_ORIG`) Flavour Clock** | `78.0 MHz` *(Behavioral M-ext)* | `45.0 MHz` *(`cvxif_example_coprocessor`)* | `45.0 MHz` *(`cvxif_example_coprocessor`)* |
 | **CPU Core 4LUTs** *(`% of MPF300T`)* | **`7,760` (`2.59%`)** *(`6,473` w/o trigger)* | **`14,011` (`4.68%`)** *(`12,725` w/o `Zihpm`)* | **`28,083` (`9.38%`)** *(`26,773` w/o `Zihpm`)* |
 | **CPU Core DFFs** *(`% of MPF300T`)* | **`2,695` (`0.90%`)** | **`4,017` (`1.34%`)** | **`6,290` (`2.10%`)** |
@@ -100,9 +100,9 @@ All three reference designs were synthesized, placed, routed, SmartPower-profile
 | **Self-Test Verification (`g_selftest_report`)** | `12/12` (`0x0FFF`, `0xC0FFEE00`) | `14/14` (`0x3FFF`, `0xC0FFEE00`) | **`15/15` (`0x7FFF`, `0xC0FFEE00`, `+8-PMP`)** |
 | **Benchmark `arch_score_per_mhz` *(Release / Debug)*** | `78` | `77 / 82` | **`110 / 112` (`+43%` vs. `cv32a60x`/`40x`)** |
 | **Benchmark `family_perf_score` *(Wall-Clock)*** | **`842`** (`@ 108 MHz`) | `693 / 738` (`@ 90 MHz`) | **`792 / 806` (`@ 72 MHz`, `+14%` vs. `60x`)** |
-| **`k1` Integer Control (`ops/MHz`, Release)** | ~`3,700` | `3,524` (`317 kops/s`) | **`5,110` (`367 kops/s`, `+45%` / MHz)** |
-| **`k2` `INT32` MatMul (`MAC/MHz`, Release)** | ~`9,500` | `9,086` (`817 kMAC/s`) | **`13,908` (`1,001 kMAC/s`, `+53%` / MHz)** |
-| **`k3` `Q1.31` DSP FIR (`MAC/MHz`, Release)** | ~`11,000` | `11,159` (`1,004 kMAC/s`) | **`15,285` (`1,100 kMAC/s`, `+37%` / MHz)** |
-| **`k4` Divider / Radix / GCD (`ops/MHz`, Release)** | ~`10,200` | `10,358` (`932 kops/s`) | **`14,467` (`1,041 kops/s`, `+40%` / MHz)** |
-| **`k5` AXI4 Memory + CRC-32 (`kops/s`, Release)** | ~`3,100` (`@ 108 MHz`) | `2,595` (`@ 90 MHz`) | **`2,898` (`@ 72 MHz`, `+12%` vs. `60x`)** |
-| **`k6` Vectored IRQ Round-Trip (`cycles`)** | Fast-IRQ + CLINT (`16` fast lines) | `1,360` cyc (`15.11 us @ 90 MHz`) | **`1,325` cyc (`18.40 us @ 72 MHz`)** |
+| **`k1` Integer Control (`ops/MHz`, Release)** | `3,969` (`428 kops/s`) | `3,524` (`317 kops/s`) | **`5,110` (`367 kops/s`, `+45%` vs. `60x`)** |
+| **`k2` `INT32` MatMul (`MAC/MHz`, Release)** | `9,550` (`1,031 kMAC/s`) | `9,086` (`817 kMAC/s`) | **`13,908` (`1,001 kMAC/s`, `+53%` vs. `60x`)** |
+| **`k3` `Q1.31` DSP FIR (`MAC/MHz`, Release)** | `9,836` (`1,062 kMAC/s`) | `11,159` (`1,004 kMAC/s`) | **`15,285` (`1,100 kMAC/s`, `+37%` vs. `60x`)** |
+| **`k4` Divider / Radix / GCD (`ops/MHz`, Release)** | `9,735` (`1,051 kops/s`) | `10,358` (`932 kops/s`) | **`14,467` (`1,041 kops/s`, `+40%` vs. `60x`)** |
+| **`k5` AXI4 Memory + CRC-32 (`ops/MHz`, Release)** | `30,760` (`3,322 kops/s`) | `28,833` (`2,595 kops/s`) | **`40,261` (`2,898 kops/s`, `+40%` vs. `60x`)** |
+| **`k6` Vectored CLINT `MSIP` Round-Trip (`cycles`)** | `1,661` cyc (`15.38 us @ 108 MHz`; +`16` fast IRQs) | `1,360` cyc (`15.11 us @ 90 MHz`) | **`1,325` cyc (`18.40 us @ 72 MHz`)** |
