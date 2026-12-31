@@ -19,7 +19,7 @@
 .\build.bat cfg:BuildCfg_mpfs250_video
 .\build.bat cfg:BuildCfg_mpfs250_video_orig
 
-# Create Libero project (with board CPU_SYS* SmartDesigns loaded) + build SoftConsole only
+# Create Libero project (with board *_OPTIMIZED & *_ORIG CPU_SYS* SmartDesigns loaded) + build SoftConsole only
 .\build.bat SKIP_BUILD SKIP_PROG
 
 # Headless SoftConsole firmware rebuild only
@@ -63,11 +63,15 @@ During project creation, `src/hdl_source.tcl` performs two automated steps befor
 
 ## 4. Inspecting & Switching `CPU_SYS*` SmartDesigns in Libero GUI
 
-Because `only_active_top` is `0` in `src/BuildCfg*.tcl`, every generated `build/<project_name>.prjx` loads both the **`*_OPTIMIZED`** (`72 MHz`, `CVXIF_COPRO_EN = 0`) and **`*_ORIG`** (`45 MHz`, `CVXIF_COPRO_EN = 1`) SmartDesign variants for the target board:
+Because Libero SoC locks the target FPGA die/package per `.prjx` project, `project.recursive_tops` in each `src/BuildCfg*.tcl` loads **only the two `*_OPTIMIZED` (`72 MHz`, `CVXIF_COPRO_EN = 0`) and `*_ORIG` (`45 MHz`, `CVXIF_COPRO_EN = 1`) SmartDesign variants belonging to the selected board**:
+- **MPF300 Splash Kit** (`BuildCfg.tcl`, `BuildCfg_mpf300_splash*.tcl`): `CPU_SYS_SPLASH_OPTIMIZED` & `CPU_SYS_SPLASH_ORIG`
+- **MPF300 Video Kit** (`BuildCfg_mpf300_video*.tcl`): `CPU_SYS_VIDEO_OPTIMIZED` & `CPU_SYS_VIDEO_ORIG`
+- **MPFS250 SoC Video Kit** (`BuildCfg_mpfs250_video*.tcl`): `CPU_SYS_OPTIMIZED` & `CPU_SYS_ORIG`
 
 1. Open `build/<project_name>.prjx` in **Libero SoC 2025.1**.
 2. In **Design Hierarchy**, double-click either `CPU_SYS*_OPTIMIZED` or `CPU_SYS*_ORIG` to inspect or edit `PF_CCC_*` PLL clocking, `cv32a65x_pf_top` parameters (`CVXIF_COPRO_EN`, `CLINT_PRESCALER`, `INTERNAL_JTAG_DM`, `INTERNAL_CLINT`), or AXI4/APB3 peripherals.
-3. To switch between `*_OPTIMIZED` and `*_ORIG` inside the GUI: right-click the desired SmartDesign -> **Set As Root**, then run **Manage Constraints -> Derive Constraints**. No extra Verilog macro definitions are required because `CVXIF_COPRO_EN` and `CLINT_PRESCALER` are parameterized directly on `cv32a65x_pf_top`.
+3. To switch between `*_OPTIMIZED` and `*_ORIG` inside the open GUI project: right-click the desired SmartDesign -> **Set As Root**, then run **Manage Constraints -> Derive Constraints**. No extra Verilog macro definitions are required because `CVXIF_COPRO_EN` and `CLINT_PRESCALER` are parameterized directly on `cv32a65x_pf_top`.
+4. To target a different evaluation board (different FPGA die/package), run `.\build.bat cfg:BuildCfg_<board>` from the CLI.
 
 ---
 

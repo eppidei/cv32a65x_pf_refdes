@@ -1,6 +1,6 @@
 # CVA6 (`cv32a65x`) Dual-Issue Superscalar PolarFire & PolarFire SoC Reference Design
 
-Turnkey FPGA and bare-metal firmware reference design for the **OpenHW Foundation CVA6** RISC-V processor, **`cv32a65x`** dual-issue superscalar profile (`SuperscalarEn = 1`, `FETCH_WIDTH = 64`, `NrIssuePorts = 2`, `NrCommitPorts = 2`, `NrALUs = 2`, `NrScoreboardEntries = 8`, `NrPMPEntries = 8`, `RV32IMCB` [`Zba/Zbb/Zbc/Zbs`] + `Zcb` + `Zicsr` + `Zifencei` + `Zicntr` + `Zihpm` + `CV-X-IF`, `MEM_OBI`), across **PolarFire** and **PolarFire SoC** evaluation kits, automated end-to-end with **Libero SoC 2025.1** and **SoftConsole v2022.2**.
+Turnkey FPGA and bare-metal firmware reference design for the [OpenHW Foundation](https://github.com/openhwfoundation) **CVA6** RISC-V processor, **`cv32a65x`** dual-issue superscalar profile (`SuperscalarEn = 1`, `FETCH_WIDTH = 64`, `NrIssuePorts = 2`, `NrCommitPorts = 2`, `NrALUs = 2`, `NrScoreboardEntries = 8`, `NrPMPEntries = 8`, `RV32IMCB` [`Zba/Zbb/Zbc/Zbs`] + `Zcb` + `Zicsr` + `Zifencei` + `Zicntr` + `Zihpm` + `CV-X-IF`, `MEM_OBI`), across **PolarFire** and **PolarFire SoC** evaluation kits, automated end-to-end with **Libero SoC 2025.1** and **SoftConsole v2022.2**.
 
 ---
 
@@ -17,7 +17,7 @@ Run from **PowerShell** or **Command Prompt** in the repository root (no GUI req
 .\build.bat cfg:BuildCfg_mpfs250_video
 .\build.bat cfg:BuildCfg_mpf300_splash_orig
 
-# Create Libero project (with board CPU_SYS* SmartDesigns loaded) + build firmware, skipping Synth/P&R
+# Create Libero project (with board *_OPTIMIZED & *_ORIG CPU_SYS* SmartDesigns loaded) + build firmware, skipping Synth/P&R
 .\build.bat SKIP_BUILD SKIP_PROG
 
 # Compile SoftConsole firmware headlessly only (.elf and .hex)
@@ -28,7 +28,7 @@ Run from **PowerShell** or **Command Prompt** in the repository root (no GUI req
 
 ## Supported Boards & Configurations
 
-Every build loads both **`*_OPTIMIZED`** (`72 MHz`, dual-issue core with compliant CV-X-IF reject-all tie-off) and **`*_ORIG`** (`45 MHz`, with `cvxif_example_coprocessor` attached) SmartDesign variants for the selected device family into `build/*.prjx` and sets the target root automatically.
+Every build loads only the **`*_OPTIMIZED`** (`72 MHz`, dual-issue core with compliant CV-X-IF reject-all tie-off) and **`*_ORIG`** (`45 MHz`, with `cvxif_example_coprocessor` attached) SmartDesign pair for the selected board into `build/*.prjx` (`project.recursive_tops`) and sets the active target root automatically.
 
 | Board | Device (`1.05V`) | Ref Clock | Hardware Flavour | Active Root | CLI Command |
 | :--- | :--- | :--- | :--- | :--- | :--- |
@@ -86,7 +86,7 @@ See **[CPU Self-Test, Fabric IRQ Suite & Benchmark](docs/SELFTEST_AND_BENCHMARK.
 - **[SystemVerilog Synthesis & Hierarchy Adaptations](docs/SYNTHESIS_ADAPTATIONS.md)** — Technical summary of topological package staging, `cva6_synplify.patch` adaptations, superscalar/64-bit fetch/LSU staging adaptations, package-scoped `.vm` netlist compactness, and Verilog-2001 SmartDesign packaging.
 - **[Firmware, HAL & SoftConsole Guide](docs/FIRMWARE_AND_HAL.md)** — `cv32a65x_hal` reference, 256-byte aligned vectored `mtvec` trap table, 8-entry PMP CSR helpers, zero-modification compatibility with `ext_repos/platform` (`miv_rv32_hal`), `.insn` bit-manip / `Zcb` / `CV-X-IF` encoders, and OpenOCD/GDB hardware debugging.
 - **[CPU Self-Test, Fabric IRQ Suite & Benchmark](docs/SELFTEST_AND_BENCHMARK.md)** — 15-suite `RV32IMCB + Zcb + CV-X-IF + 8-PMP` architectural self-test (`g_selftest_report`), AXI4-to-APB3 & 17-IRQ/LSRAM suite (`g_fabric_test_report`), 6-kernel cross-core benchmark (`g_benchmark_report`), Splash Kit live silicon results, and 3-core PolarFire comparison.
-- **[Build Automation & Git Workflow](docs/BUILD_AUTOMATION.md)** — `BuildCfg` customization, CLI flags, topological CVA6 SystemVerilog staging & patch workflow, switching SmartDesigns in Libero GUI, and pinned Git submodule / `scripts/` subtree management.
+- **[Build Automation & Git Workflow](docs/BUILD_AUTOMATION.md)** — `BuildCfg` customization, CLI flags, topological CVA6 SystemVerilog staging & patch workflow, switching between a board's `*_OPTIMIZED` and `*_ORIG` SmartDesigns in Libero GUI, and pinned Git submodule / `scripts/` subtree management.
 
 ---
 
@@ -100,7 +100,7 @@ cv32a65x_pf_refdes/
 ├── ext_repos/                 # Pinned upstream Git submodules (cva6 & platform)
 ├── src/
 │   ├── BuildCfg*.tcl          # Default Splash Kit config + per-board/flavour BuildCfg files
-│   ├── CPU_SYS*_recursive.tcl # Hierarchical SmartDesign builders
+│   ├── CPU_SYS*_recursive.tcl # Hierarchical SmartDesign builders (board *_OPTIMIZED & *_ORIG loaded per target)
 │   ├── hdl_source.tcl         # Idempotent patch check + topological CVA6 SV package/RTL staging
 │   ├── patches/               # Tracked Synplify Pro SystemVerilog compatibility patch for CVA6
 │   ├── components/            # SmartDesign, IP core, and HDL+ core Tcl scripts

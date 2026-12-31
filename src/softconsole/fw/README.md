@@ -1,6 +1,6 @@
 # `cv32a65x_hal` — Bare-Metal HAL & Platform Compatibility Layer
 
-Portable bare-metal Hardware Abstraction Layer for the **OpenHW Foundation CVA6 (`cv32a65x`)** dual-issue superscalar processor subsystem (`cv32a65x_pf_top`) on PolarFire and PolarFire SoC FPGAs.
+Portable bare-metal Hardware Abstraction Layer for the [OpenHW Foundation](https://github.com/openhwfoundation) **CVA6 (`cv32a65x`)** dual-issue superscalar processor subsystem (`cv32a65x_pf_top`) on PolarFire and PolarFire SoC FPGAs.
 
 ## Contents
 
