@@ -43,21 +43,21 @@ Every build loads only the **`*_OPTIMIZED`** (`72 MHz`, dual-issue core with com
 
 ## Resource Utilization & Power Estimation (CPU vs. Reference Design)
 
-Post-layout metrics on **`MPF300T-1FCG484E`** (`CPU_SYS_SPLASH_OPTIMIZED`, `1.05V`, `-1` speed grade, `72.0 MHz` fabric clock, `30.0 MHz` JTAG `TCK`, Libero SoC `2025.1` production data), separating the **Dual-Issue CVA6 CPU Core (`i_cva6`)**, the **CPU Subsystem Wrapper** (built-in 64-bit-fetch RISC-V v0.13.2 Debug Module, JTAG DTM, 64-bit CLINT, store-priority data arbiter, 2-beat burst fetch & single-beat data OBI-to-AXI4 bridges inside `cv32a65x_pf_top`), and the **Rest of the Reference Design** (`2×2` AXI4 crossbar, `64 KB` AXI4 LSRAM, AXI4-to-APB3 bridge, `CoreAPB3`, 17-channel IRQ / Timer / `1 KB` LSRAM peripheral, PLL, Reset & `UJTAG`):
+Post-layout metrics on **`MPF300T-1FCG484E`** (`CPU_SYS_SPLASH_OPTIMIZED`, `1.05V`, `-1` speed grade, `72.0 MHz` fabric clock, `30.0 MHz` JTAG `TCK`, Libero SoC `2025.1` production data), separating the **Dual-Issue CVA6 CPU Core (`i_cva6`)**, the **CPU Subsystem Wrapper** (built-in 64-bit-fetch RISC-V v0.13.2 Debug Module with zero-halt System Bus Access `SBA`, JTAG DTM, 64-bit CLINT, store-priority / anti-starvation data arbiter, 2-beat burst fetch & single-beat data OBI-to-AXI4 bridges inside `cv32a65x_pf_top`), and the **Rest of the Reference Design** (`2×2` AXI4 crossbar, `64 KB` AXI4 LSRAM, AXI4-to-APB3 bridge, `CoreAPB3`, 17-channel IRQ / Timer / `1 KB` LSRAM peripheral, PLL, Reset & `UJTAG`):
 
-| Metric (`MPF300T`, `1.05V`, `72 MHz`) | CPU Core (`i_cva6`) | CPU Wrapper (`+ DM, CLINT, AXI4`) | Rest of Reference Design *(Bus, 65 KB LSRAM, APB, IRQ, PLL)* | Full Reference Design Total (`% of MPF300T`) |
+| Metric (`MPF300T`, `1.05V`, `72 MHz`) | CPU Core (`i_cva6`) | CPU Wrapper (`+ DM/SBA, CLINT, AXI4`) | Rest of Reference Design *(Bus, 65 KB LSRAM, APB, IRQ, PLL)* | Full Reference Design Total (`% of MPF300T`) |
 | :--- | :---: | :---: | :---: | :---: |
-| **4LUT** *(Fabric + Interface)* | **`28,083`** (`9.38%`)\* | `3,290` (`1.10%`) | `4,355` (`1.45%`) | **`35,728 / 299,544` (`11.93%`)** |
-| **DFF** *(Fabric + Interface)* | **`6,290`** (`2.10%`) | `1,011` (`0.34%`) | `3,266` (`1.09%`) | **`10,567 / 299,544` (`3.53%`)** |
+| **4LUT** *(Fabric + Interface)* | **`28,020`** (`9.35%`)\* | `3,615` (`1.21%`) | `4,349` (`1.45%`) | **`35,984 / 299,544` (`12.01%`)** |
+| **DFF** *(Fabric + Interface)* | **`6,290`** (`2.10%`) | `1,165` (`0.39%`) | `3,266` (`1.09%`) | **`10,721 / 299,544` (`3.58%`)** |
 | **LSRAM (`18K/20K` blocks)** | **`0`** (`0.00%`) | `0` (`0.00%`) | `33` (`3.47%`) | **`33 / 952` (`3.47%`)** |
 | **uSRAM (`64×12` blocks)** | **`33`** (`1.19%`) | `0` (`0.00%`) | `4` (`0.14%`) | **`37 / 2,772` (`1.33%`)** |
 | **Math (`MACC_PA` `18×18` DSP)** | **`4`** (`0.43%`) | `0` (`0.00%`) | `0` (`0.00%`) | **`4 / 924` (`0.43%`)** |
 | **PLL / H-Chip Globals** | **`0`** | `1` Global | `1` PLL, `6` Globals | **`1 / 8` PLL (`12.50%`), `7 / 48` (`14.58%`)** |
-| **SmartPower Dynamic (`@ 72 MHz`)** | **`80.43 mW`** (`1.12 mW/MHz`) | `9.64 mW` (`0.13 mW/MHz`) | `33.43 mW` (`0.46 mW/MHz`) | **`123.50 mW`** (`1.72 mW/MHz`, `50.6%`) |
-| **SmartPower Static** *(Die-wide)* | — | — | — | **`120.48 mW`** (`49.4%`) |
-| **SmartPower Total On-Chip** | — | — | — | **`243.98 mW`** (`100.0%`) |
+| **SmartPower Dynamic (`@ 72 MHz`)** | **`81.08 mW`** (`1.13 mW/MHz`) | `10.40 mW` (`0.14 mW/MHz`) | `33.81 mW` (`0.47 mW/MHz`) | **`125.29 mW`** (`1.74 mW/MHz`, `51.0%`) |
+| **SmartPower Static** *(Die-wide)* | — | — | — | **`120.48 mW`** (`49.0%`) |
+| **SmartPower Total On-Chip** | — | — | — | **`245.78 mW`** (`100.0%`) |
 
-> \* `i_cva6` includes the 6 programmable `Zihpm` event counters (`perf_counters_i`: `1,310` 4LUTs, `432` DFFs, `1` uSRAM, `2.64 mW`) and 8-entry M-mode PMP (`pmp_data_if` + `pmp_fetch_check`: `628` combinational 4LUTs + CSRs); without `Zihpm` counters (`PerfCounterEn = 0`), the standalone dual-issue `RV32IMCB + Zcb + 8-PMP` core uses **`26,773` 4LUTs (`8.94%`)**, **`5,858` DFFs (`1.96%`)**, and **`77.79 mW`** dynamic power. Post-layout multi-corner timing at `72.0 MHz` closes with **`+1.308 ns` setup slack** ($F_{\max} = 80.35\text{ MHz}$, `12.446 ns` min period) and **`+0.103 ns` hold slack** (`0` violations across all corners).
+> \* `i_cva6` includes the 6 programmable `Zihpm` event counters (`perf_counters_i`: `1,311` 4LUTs, `432` DFFs, `1` uSRAM, `2.64 mW`) and 8-entry M-mode PMP (`pmp_data_if` + `pmp_fetch_check`: `628` combinational 4LUTs + CSRs); without `Zihpm` counters (`PerfCounterEn = 0`), the standalone dual-issue `RV32IMCB + Zcb + 8-PMP` core uses **`26,709` 4LUTs (`8.92%`)**, **`5,858` DFFs (`1.96%`)**, and **`78.44 mW`** dynamic power. Post-layout multi-corner timing at `72.0 MHz` closes with **`+1.124 ns` setup slack** ($F_{\max} = 79.2\text{ MHz}$, `12.630 ns` min period) and **`+0.065 ns` hold slack** (`0` violations across all corners).
 
 See **[Hardware Architecture & Memory Map](docs/ARCHITECTURE.md#6-post-layout-resource-utilization-timing--power-estimation)** for the stage-by-stage resource, timing, and SmartPower rail breakdown.
 
@@ -70,9 +70,10 @@ Measured on the same **`MPF300T-1FCG484E` Splash Kit** over the same 32-bit AXI4
 | Metric (`MPF300T`, `1.05V`, `-1`) | `cv32e40x` *(4-Stage In-Order)* | `cv32a60x` *(6-Stage Single-Issue)* | `cv32a65x` *(6-Stage Dual-Issue Superscalar)* |
 | :--- | :---: | :---: | :---: |
 | **ISA & PMP** | `RV32IMC` (`0` PMP) | `RV32IMCB` + `Zcb` + `CV-X-IF` (`0` PMP) | `RV32IMCB` + `Zcb` + `CV-X-IF` + **`8`-Entry PMP** |
-| **Clock / Post-Layout $F_{\max}$** | `108 MHz` / `133.4 MHz` | `90 MHz` / `104.9 MHz` | **`72 MHz` / `80.35 MHz`** |
-| **CPU Core (`4LUT / DFF / uSRAM / Math`)** | `7,760` / `2,695` / `0` / `4` | `14,011` / `4,017` / `12` / `4` | **`28,083` / `6,290` / `33` / `4`** |
-| **CPU Core Dynamic Power** | `37.64 mW` (`0.35 mW/MHz`) | `51.09 mW` (`0.57 mW/MHz`) | **`80.43 mW` (`1.12 mW/MHz`)** |
+| **Clock / Post-Layout $F_{\max}$** | `108 MHz` / `127.8 MHz` | `90 MHz` / `103.5 MHz` | **`72 MHz` / `79.2 MHz`** |
+| **CPU Core (`4LUT / DFF / uSRAM / Math`)** | `7,880` / `2,695` / `0` / `4` | `14,051` / `4,017` / `12` / `4` | **`28,020` / `6,290` / `33` / `4`** |
+| **CPU Core Dynamic Power** | `39.02 mW` (`0.36 mW/MHz`) | `50.36 mW` (`0.56 mW/MHz`) | **`81.08 mW` (`1.13 mW/MHz`)** |
+| **Zero-Halt Debug `SBA`** | `32/16/8b` (`< 0.01%` CPU impact) | `32/16/8b` (`< 0.01%` CPU impact) | **`32/16/8b` (`< 0.01%` CPU impact)** |
 | **Benchmark `arch_score_per_mhz` *(Rel / Dbg)*** | `78` | `77 / 82` | **`110 / 112` (`+43%` per MHz)** |
 | **Benchmark `family_perf_score` *(Wall-Clock)*** | **`842`** (`@ 108 MHz`) | `693 / 738` (`@ 90 MHz`) | **`792 / 806` (`@ 72 MHz`, `+14%` vs. `60x`)** |
 

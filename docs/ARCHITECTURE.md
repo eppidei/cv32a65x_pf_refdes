@@ -42,7 +42,7 @@ flowchart LR
 
 | Board | SmartDesign Roots | Reference Clock Input | Init Monitor & Reset | Fabric Clock (`GL0`) |
 | :--- | :--- | :--- | :--- | :--- |
-| **MPF300 Splash Kit** (`MPF300T-1FCG484E`) | `CPU_SYS_SPLASH_OPTIMIZED` / `CPU_SYS_SPLASH_ORIG` | `50 MHz` single-ended (`H7` `REF_CLK_0` -> `CLKINT`) | `PF_INIT_MONITOR_C0` (`BANK_4_VDDI_STATUS`) + `EXT_RST_N` (`N4`) | `72 MHz` (`+1.308 ns` setup slack, $F_{\max} = 80.35\text{ MHz}$) / `45 MHz` |
+| **MPF300 Splash Kit** (`MPF300T-1FCG484E`) | `CPU_SYS_SPLASH_OPTIMIZED` / `CPU_SYS_SPLASH_ORIG` | `50 MHz` single-ended (`H7` `REF_CLK_0` -> `CLKINT`) | `PF_INIT_MONITOR_C0` (`BANK_4_VDDI_STATUS`) + `EXT_RST_N` (`N4`) | `72 MHz` (`+1.124 ns` setup slack, $F_{\max} = 79.2\text{ MHz}$) / `45 MHz` |
 | **MPF300 Video Kit** (`MPF300T-1FCG1152E`) | `CPU_SYS_VIDEO_OPTIMIZED` / `CPU_SYS_VIDEO_ORIG` | `27 MHz` single-ended (`AH24` `CLK_IN` -> `CLKINT`) | `PF_INIT_MONITOR_C0` (`BANK_1_VDDI_STATUS`) + `EXT_RST_N` (`AL27`) | `72 MHz` (`1440 MHz` VCO / `20`) / `45 MHz` |
 | **MPFS250 SoC Video Kit** (`MPFS250TS-1FCG1152I`) | `CPU_SYS_OPTIMIZED` / `CPU_SYS_ORIG` | `148.5 MHz` differential XCVR (`AF29`/`AF30` -> `PF_XCVR_REF_CLK_C0`) | `PFSOC_INIT_MONITOR_C0` + board `DEVRST_N` / JTAG `ndmreset` | `72 MHz` (`1440 MHz` VCO / `20`) / `45 MHz` |
 
@@ -62,16 +62,16 @@ flowchart LR
 | `0x7000_0000 .. 0x7FFF_FFFF` | `cv32a65x_axi4_to_apb3` -> `COREAPB3_C0` | 256 MB APB3 fabric peripheral window (`16 × 16 MB` slots, `0x7000_0000` .. `0x7F00_0000`) |
 | `0x7700_0000 .. 0x77FF_FFFF` | `cv32a65x_fab_irq_lsram_periph` (Slot 7) | 17-channel IRQ controller (`IRQ_CLAIM_TOP` -> `MEIP`), periodic timer, scratch regs & 1 KB Dual-Port `RAM1K20` |
 | `0x8000_0000 .. 0x8000_FFFF` | `PF_SRAM_AHBL_AXI_C0` (Target 0) | **64 KB** AXI4 fabric LSRAM (`.entry`, 256B-aligned `.vectors`, `.text`, `.data`, `.bss`, heap, stack & mailboxes) |
-| `0xF000_0000 .. 0xF000_3FFF` | Internal `cv32a65x_debug_module` | RISC-V Debug Spec v0.13.2 Halt (`+0x800`), Exception (`+0x810`), 64-bit Park Loop, Program Buffer & `data0..1` |
+| `0xF000_0000 .. 0xF000_3FFF` | Internal `cv32a65x_debug_module` | RISC-V Debug Spec v0.13.2 Halt (`+0x800`), Exception (`+0x810`), 64-bit Park Loop, Program Buffer, `data0..1` & zero-halt System Bus Access (`SBA`) |
 
 ---
 
 ## 5. Bus Bridges & 17-Channel Fabric IRQ / LSRAM Verification Peripheral
 
-### 64-Bit Fetch Burst & 32-Bit Data OBI-to-AXI4 Bridges (`src/hdl/cv32a65x_obi_to_axi4.sv` & `src/hdl/cv32a65x_pf_subsys.sv`)
+### 64-Bit Fetch Burst, Zero-Halt `SBA` & 32-Bit Data OBI-to-AXI4 Bridges (`src/hdl/cv32a65x_obi_to_axi4.sv`, `src/hdl/cv32a65x_debug_module.sv` & `src/hdl/cv32a65x_pf_subsys.sv`)
 - **64-Bit Instruction Fetch Bridge (`M_AXI_INSTR`, `READ_ONLY = 1`, `OBI_DATA_WIDTH = 64`):** Because `cv32a65x` widens `FETCH_WIDTH` to `64` bits (up to two 32-bit or four 16-bit compressed instructions per fetch packet), `u_instr_obi_to_axi4` issues **2-beat 32-bit AXI4 `INCR` bursts (`ARLEN = 8'd1`, `ARSIZE = 3'b010`)** at `{obi_addr_i[31:3], 3'b000}`, latches Beat 0 into `rdata_lo_q`, and returns the full 64-bit block `{beat1_rdata, rdata_lo_q}` on Beat 1—keeping the external SoC AXI4 crossbar and LSRAM 32-bit (100% identical to `cv32e40x` and `cv32a60x`) while delivering two 32-bit words in one amortized AXI4 burst (`+1` beat cycle instead of a second `~13`-cycle crossbar round-trip). Speculative `obi_fetch_flush` cancellation (`flush_presented`) and 1-cycle 64-bit Debug Module ROM fetches (`0xF000_0000..0xF000_3FFF`) are handled in-order.
-- **Store-Priority Data Arbiter & Bridge (`M_AXI_DATA`, `READ_ONLY = 0`, `OBI_DATA_WIDTH = 32`):** Arbitrates CVA6's separate `obi_store` and `obi_load` ports with strict store-before-load draining so in-flight stores commit (`BVALID` / internal `rvalid`) before younger loads issue, while preserving 2-slot load transaction IDs (`obi_aid_i -> obi_rid_o`) required by CVA6 `NrLoadBufEntries = 2`.
-- **Direct AXI4-to-APB3 Bridge (`src/hdl/cv32a65x_axi4_to_apb3.v`):** Single-clock registered bridge (`138` 4LUTs, `131` DFFs) supporting `PREADY` wait states, `PSLVERR` propagation, and a `1,024`-cycle APB timeout watchdog.
+- **RISC-V v0.13.2 System Bus Access (`SBA`) & Anti-Starvation Store-Priority Arbiter (`M_AXI_DATA`, `READ_ONLY = 0`, `OBI_DATA_WIDTH = 32`):** Arbitrates CVA6's separate `obi_store` and `obi_load` ports alongside the Debug Module's 32-bit `SBA` master (`DMI_SBCS = 0x38` -> `0x2004_0407`, `DMI_SBADDRESS0 = 0x39`, `DMI_SBDATA0 = 0x3C`; `sbversion = 1`, `32/16/8-bit` byte-lane steering, `sbreadonaddr`, `sbreadondata`, `sbautoincrement`, `sbbusyerror` W1C, and `sberror` alignment/bus/DM-region protection). Strict store-before-load draining commits in-flight stores before younger loads issue while preserving 2-slot load IDs (`NrLoadBufEntries = 2`); `SBA` takes idle Data-OBI cycles by default and uses a 16-cycle anti-starvation timer (`< 60` cycles bounded wait) when dual-issue store/load buffers saturate `M_AXI_DATA` continuously—enabling live chunk uploads and MMIO/CLINT telemetry (`~15.4–16.7 KiB/s` at `6 MHz` `TCK`) with `0` CPU halts and `< 0.01%` CPU cycle overhead.
+- **Direct AXI4-to-APB3 Bridge (`src/hdl/cv32a65x_axi4_to_apb3.v`):** Single-clock registered bridge (`137` 4LUTs, `131` DFFs) supporting `PREADY` wait states, `PSLVERR` propagation, and a `1,024`-cycle APB timeout watchdog.
 
 ### Fabric 17-IRQ Aggregator, Timer & Dual-Port LSRAM Peripheral (`src/hdl/cv32a65x_fab_irq_lsram_periph.v`)
 Mapped at `CoreAPB3` Slot 7 (`0x7700_0000`). Aggregates **17 independent fabric interrupt channels** (`[15:0]` rotating/general channels + `[16]` dedicated external channel) onto `irq_i[0]` (`MEIP` `0x8000_000B`) with deterministic hardware priority encoding via `IRQ_CLAIM_TOP` (`16 -> 15 -> ... -> 0`):
@@ -106,12 +106,12 @@ Measured from a clean post-layout build of **`CPU_SYS_SPLASH_OPTIMIZED`** on **`
 
 | Partition | 4LUT *(`% of MPF300T`)* | DFF *(`% of MPF300T`)* | uSRAM (`64×12`) | LSRAM (`20K`) | Math (`18×18`) | PLL / Globals | Dynamic Power (`@ 72 MHz`) | Share of Dynamic |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| **1. CVA6 CPU Core (`i_cva6`)** | **`28,083` (`9.38%`)** | **`6,290` (`2.10%`)** | **`33` (`1.19%`)** | **`0`** | **`4` (`0.43%`)** | `0` | **`80.43 mW`** *(`1.12 mW/MHz`)* | **`65.1%`** |
-| *— Core without `Zihpm` counters (`PerfCounterEn=0`)* | *`26,773` (`8.94%`)* | *`5,858` (`1.96%`)* | *`32` (`1.15%`)* | *`0`* | *`4` (`0.43%`)* | *`0`* | *`77.79 mW` (`1.08 mW/MHz`)* | *`63.0%`* |
-| **2. CPU Wrapper (`cv32a65x_pf_top` extras: DM + CLINT + AXI4)** | **`3,290` (`1.10%`)** | **`1,011` (`0.34%`)** | **`0`** | **`0`** | **`0`** | `1` Global | **`9.64 mW`** *(`0.13 mW/MHz`)* | **`7.8%`** |
-| *Subtotal: Drop-in `cv32a65x_pf_top` HDL+ Core (`1 + 2`)* | *`31,373` (`10.47%`)* | *`7,301` (`2.44%`)* | *`33` (`1.19%`)* | *`0`* | *`4` (`0.43%`)* | *`1` Global* | *`90.07 mW` (`1.25 mW/MHz`)* | *`72.9%`* |
-| **3. Rest of Reference Design** *(Bus, 65 KB LSRAM, APB, IRQ, PLL)* | **`4,355` (`1.45%`)** | **`3,266` (`1.09%`)** | **`4` (`0.14%`)** | **`33` (`3.47%`)** | **`0`** | `1` PLL, `6` Globals | **`33.43 mW`** *(`0.46 mW/MHz`)* | **`27.1%`** |
-| **Full Reference Design (`1 + 2 + 3`)** | **`35,728` (`11.93%`)** | **`10,567` (`3.53%`)** | **`37` (`1.33%`)** | **`33` (`3.47%`)** | **`4` (`0.43%`)** | **`1` PLL, `7` Globals** | **`123.50 mW`** *(`1.72 mW/MHz`)* | **`100.0%`** |
+| **1. CVA6 CPU Core (`i_cva6`)** | **`28,020` (`9.35%`)** | **`6,290` (`2.10%`)** | **`33` (`1.19%`)** | **`0`** | **`4` (`0.43%`)** | `0` | **`81.08 mW`** *(`1.13 mW/MHz`)* | **`64.7%`** |
+| *— Core without `Zihpm` counters (`PerfCounterEn=0`)* | *`26,709` (`8.92%`)* | *`5,858` (`1.96%`)* | *`32` (`1.15%`)* | *`0`* | *`4` (`0.43%`)* | *`0`* | *`78.44 mW` (`1.09 mW/MHz`)* | *`62.6%`* |
+| **2. CPU Wrapper (`cv32a65x_pf_top` extras: DM/SBA + CLINT + AXI4)** | **`3,615` (`1.21%`)** | **`1,165` (`0.39%`)** | **`0`** | **`0`** | **`0`** | `1` Global | **`10.40 mW`** *(`0.14 mW/MHz`)* | **`8.3%`** |
+| *Subtotal: Drop-in `cv32a65x_pf_top` HDL+ Core (`1 + 2`)* | *`31,635` (`10.56%`)* | *`7,455` (`2.49%`)* | *`33` (`1.19%`)* | *`0`* | *`4` (`0.43%`)* | *`1` Global* | *`91.48 mW` (`1.27 mW/MHz`)* | *`73.0%`* |
+| **3. Rest of Reference Design** *(Bus, 65 KB LSRAM, APB, IRQ, PLL)* | **`4,349` (`1.45%`)** | **`3,266` (`1.09%`)** | **`4` (`0.14%`)** | **`33` (`3.47%`)** | **`0`** | `1` PLL, `6` Globals | **`33.81 mW`** *(`0.47 mW/MHz`)* | **`27.0%`** |
+| **Full Reference Design (`1 + 2 + 3`)** | **`35,984` (`12.01%`)** | **`10,721` (`3.58%`)** | **`37` (`1.33%`)** | **`33` (`3.47%`)** | **`4` (`0.43%`)** | **`1` PLL, `7` Globals** | **`125.29 mW`** *(`1.74 mW/MHz`)* | **`100.0%`** |
 
 ### 6.2 Detailed Module-by-Module Breakdown
 
@@ -119,43 +119,43 @@ Measured from a clean post-layout build of **`CPU_SYS_SPLASH_OPTIMIZED`** on **`
 
 | CVA6 Pipeline Stage / Unit | 4LUT *(Fabric + Ifc)* | DFF *(Fabric + Ifc)* | uSRAM | Math (`18×18`) | Dynamic Power (`mW`) | Role |
 | :--- | :---: | :---: | :---: | :---: | :---: | :--- |
-| **`issue_stage_i`** *(8-Entry Dual-Issue Scoreboard & 4R/2W FPGA GPR File)* | `9,495` *(`9,207 + 288`)* | `2,093` *(`1,805 + 288`)* | `24` | `0` | `20.34 mW` | 8-entry speculative dual-issue scoreboard (`6,377` LUT, `1,468` DFF), 4× RAW hazard checkers (`251` LUT) & 4-read/2-write uSRAM GPR file (`24` uSRAM) |
-| **`ex_stage_i`** *(2× `RV32IB` ALUs, `i_mult`, `serdiv`, 8-PMP `lsu_i`, `branch_unit`)* | `7,638` *(`7,494 + 144`)* | `1,330` *(`1,186 + 144`)* | `0` | `4` | `20.07 mW` | Dual `RV32I + Zba/b/c/s` ALUs (`3,866` LUT), `MACC_PA` multiplier & serial divider (`1,485` LUT), 8-entry PMP (`333` LUT) + pipelined 2-store-buffered LSU (`1,606` LUT, `1,016` DFF) & branch unit |
-| **`i_frontend`** *(64b Fetch, 8-PMP Check, Realigner, Dual Queue, 32-BHT & RAS)* | `5,840` *(`5,744 + 96`)* | `1,291` *(`1,195 + 96`)* | `8` | `0` | `15.45 mW` | Dual-slot instruction queue (`1,778` LUT, `6` uSRAM), 64-bit `+2` realigner (`1,256` LUT), 32-entry BHT + 2-entry RAS (`1,156` LUT, `2` uSRAM) & 8-entry fetch PMP (`295` LUT) |
-| **`id_stage_i`** *(Dual `RV32C`/`Zcb` Expanders + Dual `RV32IMCB` Decoders)* | `2,051` | `406` | `0` | `0` | `4.22 mW` | 2× 16-bit RVC/`Zcb` expanders (`661` LUT), 2× `RV32IMCB` decoders (`954` LUT) & dual-slot ID registers |
-| **`csr_regfile_i`** *(M-Mode / Debug CSRs, 8-Entry PMP CSRs, `mtvec` & `WFI`)* | `1,591` | `738` | `0` | `0` | `4.70 mW` | `mstatus`, 256B-vectored `mtvec`, `pmpcfg0..1`, `pmpaddr0..7`, `mepc`, `mcause`, `mtval`, `mcycle`, `minstret`, `dcsr`/`dpc` |
-| **`perf_counters_i`** *(`RVZihpm = 1`, `mhpmcounter3..8`)* | `1,310` *(`1,298 + 12`)* | `432` *(`420 + 12`)* | `1` | `0` | `2.64 mW` | 6 programmable 64-bit hardware performance counters & dual-commit event accumulators |
-| **`commit_stage_i` + `controller_i` + `cva6_obi_adapter`** | `158` | `0` | `0` | `0` | `0.14 mW` | Dual-port in-order retirement, precise exception commit & pipeline flush controller |
-| **Core Inter-Stage Routing Nets** | — | — | — | — | `12.87 mW` | Dual-issue operand, forwarding, writeback & control buses inside `i_cva6_pipeline` |
-| **Total `i_cva6` Core** | **`28,083` (`9.38%`)** | **`6,290` (`2.10%`)** | **`33`** | **`4` (`0.43%`)** | **`80.43 mW`** | **Standalone dual-issue `cv32a65x` (`RV32IMCB + Zcb + 8-PMP`) processor core** |
+| **`issue_stage_i`** *(8-Entry Dual-Issue Scoreboard & 4R/2W FPGA GPR File)* | `9,514` *(`9,226 + 288`)* | `2,093` *(`1,805 + 288`)* | `24` | `0` | `20.76 mW` | 8-entry speculative dual-issue scoreboard, 4× RAW hazard checkers & 4-read/2-write uSRAM GPR file (`24` uSRAM) |
+| **`ex_stage_i`** *(2× `RV32IB` ALUs, `i_mult`, `serdiv`, 8-PMP `lsu_i`, `branch_unit`)* | `7,627` *(`7,483 + 144`)* | `1,330` *(`1,186 + 144`)* | `0` | `4` | `19.96 mW` | Dual `RV32I + Zba/b/c/s` ALUs, `MACC_PA` multiplier & serial divider, 8-entry PMP + pipelined 2-store-buffered LSU & branch unit |
+| **`i_frontend`** *(64b Fetch, 8-PMP Check, Realigner, Dual Queue, 32-BHT & RAS)* | `5,779` *(`5,683 + 96`)* | `1,291` *(`1,195 + 96`)* | `8` | `0` | `16.01 mW` | Dual-slot instruction queue (`6` uSRAM), 64-bit `+2` realigner, 32-entry BHT + 2-entry RAS (`2` uSRAM) & 8-entry fetch PMP |
+| **`id_stage_i`** *(Dual `RV32C`/`Zcb` Expanders + Dual `RV32IMCB` Decoders)* | `2,032` | `406` | `0` | `0` | `4.25 mW` | 2× 16-bit RVC/`Zcb` expanders, 2× `RV32IMCB` decoders & dual-slot ID registers |
+| **`csr_regfile_i`** *(M-Mode / Debug CSRs, 8-Entry PMP CSRs, `mtvec` & `WFI`)* | `1,604` | `738` | `0` | `0` | `4.41 mW` | `mstatus`, 256B-vectored `mtvec`, `pmpcfg0..1`, `pmpaddr0..7`, `mepc`, `mcause`, `mtval`, `mcycle`, `minstret`, `dcsr`/`dpc` |
+| **`perf_counters_i`** *(`RVZihpm = 1`, `mhpmcounter3..8`)* | `1,311` *(`1,299 + 12`)* | `432` *(`420 + 12`)* | `1` | `0` | `2.64 mW` | 6 programmable 64-bit hardware performance counters & dual-commit event accumulators |
+| **`commit_stage_i` + `controller_i` + `cva6_obi_adapter`** | `153` | `0` | `0` | `0` | `0.07 mW` | Dual-port in-order retirement, precise exception commit & pipeline flush controller |
+| **Core Inter-Stage Routing Nets** | — | — | — | — | `12.98 mW` | Dual-issue operand, forwarding, writeback & control buses inside `i_cva6_pipeline` |
+| **Total `i_cva6` Core** | **`28,020` (`9.35%`)** | **`6,290` (`2.10%`)** | **`33`** | **`4` (`0.43%`)** | **`81.08 mW`** | **Standalone dual-issue `cv32a65x` (`RV32IMCB + Zcb + 8-PMP`) processor core** |
 
 #### B. CPU Wrapper Modules Inside `cv32a65x_pf_top`
 
 | Wrapper Module (`src/hdl/`) | 4LUT | DFF | LSRAM | Dynamic Power (`mW`) | Role |
 | :--- | :---: | :---: | :---: | :---: | :--- |
-| **`u_jtag_dtm` + `u_debug_module`** | `2,190` *(`204 + 1,986`)* | `643` *(`173 + 470`)* | `0` | `4.73 mW` | IEEE 1149.1 TAP, 4-phase CDC & 64-bit-fetch RISC-V v0.13.2 Execution-Based Debug Module (`0xF000_0000`, `FENCE.I`-synchronized) |
-| **`u_clint`** | `789` | `227` | `0` | `1.83 mW` | Memory-mapped 64-bit `MTIME`, `MTIMECMP`, `MTIME_PRESCALER`, and `MSIP` (`0x0200_0000`) |
-| **`u_instr_obi_to_axi4` (`64b->2×32b`) + `u_data_obi_to_axi4` + Arbiter** | `311` *(`126 + 127 + 58`)* | `141` *(`62 + 74 + 5`)* | `0` | `3.08 mW` | 2-beat burst Fetch & single-beat Data OBI v1.5 to 32-bit AXI4 bridges, store-before-load arbiter & AXI nets |
-| **Total CPU Wrapper Extras** | **`3,290` (`1.10%`)** | **`1,011` (`0.34%`)** | **`0`** | **`9.64 mW`** | **Optional built-in debug, timer & AXI4 bridge layer (`INTERNAL_JTAG_DM=1`, `INTERNAL_CLINT=1`)** |
+| **`u_jtag_dtm` + `u_debug_module` *(with `SBA`)*** | `2,534` *(`190 + 2,344`)* | `792` *(`173 + 619`)* | `0` | `5.00 mW` | IEEE 1149.1 TAP, 4-phase CDC, 64-bit-fetch RISC-V v0.13.2 Execution-Based Debug Module (`0xF000_0000`) & 32-bit zero-halt `SBA` |
+| **`u_clint`** | `805` | `227` | `0` | `1.99 mW` | Memory-mapped 64-bit `MTIME`, `MTIMECMP`, `MTIME_PRESCALER`, and `MSIP` (`0x0200_0000`) |
+| **`u_instr_obi_to_axi4` (`64b->2×32b`) + `u_data_obi_to_axi4` + Store/Load/`SBA` Arbiter** | `276` *(`102 + 29 + 145`)* | `146` *(`62 + 74 + 10`)* | `0` | `3.41 mW` | 2-beat burst Fetch & single-beat Data OBI v1.5 to 32-bit AXI4 bridges, store-priority / 16-cycle anti-starvation `SBA` arbiter & AXI nets |
+| **Total CPU Wrapper Extras** | **`3,615` (`1.21%`)** | **`1,165` (`0.39%`)** | **`0`** | **`10.40 mW`** | **Optional built-in debug/`SBA`, timer & AXI4 bridge layer (`INTERNAL_JTAG_DM=1`, `INTERNAL_CLINT=1`)** |
 
 #### C. Rest of the Reference Design SoC
 
 | Reference Design Block | 4LUT *(Fabric + Ifc)* | DFF *(Fabric + Ifc)* | uSRAM | LSRAM (`20K`) | Dynamic Power (`mW`) | Role |
 | :--- | :---: | :---: | :---: | :---: | :---: | :--- |
-| **`PF_CCC_SPLASH_FAST_0`** *(PLL + Global Clock Tree)* | `0` | `0` | `0` | `0` | `14.43 mW` | `50 MHz -> 72 MHz` PLL (`1` of `8`, `1440 MHz` VCO / `20`) & chip-wide `GL0` clock distribution |
-| **`PF_SRAM_AHBL_AXI_C0_0`** | `1,736` *(`584 + 1,152`)* | `1,315` *(`163 + 1,152`)* | `0` | `32` | `10.37 mW` | `64 KB` main AXI4 fabric LSRAM (`0x8000_0000..0x8000_FFFF`, supporting back-to-back 2-beat fetch bursts) |
-| **`COREAXI4INTERCONNECT_C0_0`** | `1,229` *(`1,181 + 48`)* | `1,287` *(`1,239 + 48`)* | `4` | `0` | `3.50 mW` | `2` Initiators × `2` Targets 32-bit AXI4 crossbar with register slices |
-| **`cv32a65x_fab_irq_lsram_periph_0`** | `995` *(`959 + 36`)* | `499` *(`463 + 36`)* | `0` | `1` | `2.40 mW` | 17-channel IRQ aggregator (`IRQ_CLAIM_TOP` -> `MEIP`), periodic timer & `1 KB` Dual-Port `RAM1K20` |
-| **`cv32a65x_axi4_to_apb3_0` + `COREAPB3_C0_0`** | `140` *(`138 + 2`)* | `131` | `0` | `0` | `0.55 mW` | Direct registered AXI4-to-APB3 master bridge + 16-slot APB3 decoder |
-| **`COREJTAGDEBUG_C0_0` + `CORERESET_PF` + `PF_INIT_MONITOR` + I/O** | `255` | `34` | `0` | `0` | `2.18 mW` | `UJTAG` wrapper, power-on reset synchronizer, `50 MHz` `REF_CLK_0` I/O & top nets |
-| **Total Rest of Reference Design** | **`4,355` (`1.45%`)** | **`3,266` (`1.09%`)** | **`4`** | **`33` (`3.47%`)** | **`33.43 mW`** | **SoC interconnect, memories, APB test peripheral, clocking & reset** |
+| **`PF_CCC_SPLASH_FAST_0`** *(PLL + Global Clock Tree)* | `0` | `0` | `0` | `0` | `15.54 mW` | `50 MHz -> 72 MHz` PLL (`1` of `8`, `1440 MHz` VCO / `20`) & chip-wide `GL0` clock distribution |
+| **`PF_SRAM_AHBL_AXI_C0_0`** | `1,736` *(`584 + 1,152`)* | `1,315` *(`163 + 1,152`)* | `0` | `32` | `10.57 mW` | `64 KB` main AXI4 fabric LSRAM (`0x8000_0000..0x8000_FFFF`, supporting back-to-back 2-beat fetch bursts) |
+| **`COREAXI4INTERCONNECT_C0_0`** | `1,225` *(`1,177 + 48`)* | `1,287` *(`1,239 + 48`)* | `4` | `0` | `3.80 mW` | `2` Initiators × `2` Targets 32-bit AXI4 crossbar with register slices |
+| **`cv32a65x_fab_irq_lsram_periph_0`** | `997` *(`961 + 36`)* | `499` *(`463 + 36`)* | `0` | `1` | `2.47 mW` | 17-channel IRQ aggregator (`IRQ_CLAIM_TOP` -> `MEIP`), periodic timer & `1 KB` Dual-Port `RAM1K20` |
+| **`cv32a65x_axi4_to_apb3_0` + `COREAPB3_C0_0`** | `139` *(`137 + 2`)* | `131` | `0` | `0` | `0.62 mW` | Direct registered AXI4-to-APB3 master bridge + 16-slot APB3 decoder |
+| **`COREJTAGDEBUG_C0_0` + `CORERESET_PF` + `PF_INIT_MONITOR` + I/O** | `252` | `34` | `0` | `0` | `0.81 mW` | `UJTAG` wrapper, power-on reset synchronizer, `50 MHz` `REF_CLK_0` I/O & top nets |
+| **Total Rest of Reference Design** | **`4,349` (`1.45%`)** | **`3,266` (`1.09%`)** | **`4`** | **`33` (`3.47%`)** | **`33.81 mW`** | **SoC interconnect, memories, APB test peripheral, clocking & reset** |
 
 ### 6.3 Multi-Corner Post-Layout Timing (`SmartTime`, `0..100 °C`, `1.0185..1.0815 V`)
 
 | Clock Domain | Target Frequency | Period | Worst Setup Slack (`slow_lv_ht` / `slow_lv_lt`) | Worst Hold Slack (`fast_hv_lt`) | Post-Layout $F_{\max}$ |
 | :--- | :---: | :---: | :---: | :---: | :---: |
-| **`PF_CCC_SPLASH_FAST_0/.../OUT0`** *(Fabric `GL0`)* | `72.00 MHz` | `13.889 ns` | **`+1.308 ns`** (`slow_lv_ht`) | **`+0.103 ns`** (`fast_hv_lt`) | **`80.35 MHz`** (`12.446 ns`) |
-| **`TCK`** *(JTAG `UJTAG`)* | `30.00 MHz` | `33.330 ns` | **`+5.502 ns`** (`slow_lv_ht`) | **`+0.082 ns`** (`fast_hv_lt`) | `> 35.9 MHz` |
+| **`PF_CCC_SPLASH_FAST_0/.../OUT0`** *(Fabric `GL0`)* | `72.00 MHz` | `13.889 ns` | **`+1.124 ns`** (`slow_lv_ht`) | **`+0.065 ns`** (`fast_hv_lt`) | **`79.2 MHz`** (`12.630 ns`) |
+| **`TCK`** *(JTAG `UJTAG`)* | `30.00 MHz` | `33.330 ns` | **`+6.181 ns`** (`slow_lv_lt`) | **`+0.081 ns`** (`fast_hv_lt`) | `> 36.8 MHz` |
 
 ### 6.4 Device-Wide SmartPower Summary by Type & Supply Rail (`VERIFYPOWER`, Typical / Active)
 
@@ -163,22 +163,22 @@ Measured from a clean post-layout build of **`CPU_SYS_SPLASH_OPTIMIZED`** on **`
 
 | Category | Power (`mW`) | Share of Total |
 | :--- | :---: | :---: |
-| **Core Static (`1.05V VDD` die-wide leakage)** | `120.032 mW` | `49.2%` |
+| **Core Static (`1.05V VDD` die-wide leakage)** | `120.032 mW` | `48.8%` |
 | **Other Rails Static** | `0.450 mW` | `0.2%` |
-| *Subtotal: Device Static Power* | *`120.482 mW`* | *`49.4%`* |
-| **Net Switching** | `79.038 mW` | `32.4%` |
-| **Gate / Register Logic** | `37.011 mW` | `15.2%` |
+| *Subtotal: Device Static Power* | *`120.482 mW`* | *`49.0%`* |
+| **Net Switching** | `79.812 mW` | `32.5%` |
+| **Gate / Register Logic** | `38.028 mW` | `15.5%` |
 | **Memory (`33` LSRAM + `37` uSRAM blocks)** | `5.534 mW` | `2.3%` |
 | **DSP (`4 × MACC_PA`)** | `1.554 mW` | `0.6%` |
 | **I/O** | `0.365 mW` | `0.1%` |
-| *Subtotal: Design Dynamic Power (`@ 72 MHz`)* | *`123.502 mW`* | *`50.6%`* |
-| **Total On-Chip Power** | **`243.984 mW`** | **`100.0%`** |
+| *Subtotal: Design Dynamic Power (`@ 72 MHz`)* | *`125.293 mW`* | *`51.0%`* |
+| **Total On-Chip Power** | **`245.775 mW`** | **`100.0%`** |
 
 #### Breakdown by Supply Rail
 
 | Supply Rail | Nominal Voltage | Current (`mA`) | Power (`mW`) |
 | :--- | :---: | :---: | :---: |
-| **`VDD`** *(Core Fabric, SRAM & DSP)* | `1.050 V` | `212.316 mA` | `222.932 mW` |
+| **`VDD`** *(Core Fabric, SRAM & DSP)* | `1.050 V` | `214.022 mA` | `224.723 mW` |
 | **`VDD25`** *(PLL / Corner Analog)* | `2.500 V` | `8.101 mA` | `20.252 mW` |
 | **`VDD18`** | `1.800 V` | `0.250 mA` | `0.450 mW` |
 | **`VDDAUX`** | `2.500 V` | `0.140 mA` | `0.351 mW` |

@@ -208,6 +208,7 @@ module cv32a65x_pf_subsys
   logic       clint_data_rvalid;
   logic       store_pending_q;
   logic [1:0] load_cnt_q;
+  logic       sba_pending_q;
 
   logic instr_plane_busy;
   logic data_plane_busy;
@@ -216,7 +217,7 @@ module cv32a65x_pf_subsys
 
   assign instr_plane_busy = axi_instr_busy || dm_instr_rvalid;
   assign data_plane_busy  = axi_data_busy || dm_data_rvalid || clint_data_rvalid ||
-                            store_pending_q || (load_cnt_q != 2'd0);
+                            store_pending_q || (load_cnt_q != 2'd0) || sba_pending_q;
 
   always_ff @(posedge clk_i or negedge rst_ni) begin
     if (!rst_ni) begin
@@ -241,6 +242,10 @@ module cv32a65x_pf_subsys
 
   logic        dm_data_req, dm_data_gnt;
   logic [31:0] dm_data_rdata;
+
+  logic        sba_req, sba_gnt, sba_we, sba_rvalid, sba_err;
+  logic [31:0] sba_addr, sba_wdata, sba_rdata;
+  logic [ 3:0] sba_be;
 
   logic [31:0] arb_data_addr;
   logic        arb_data_we;
@@ -277,7 +282,8 @@ module cv32a65x_pf_subsys
       );
 
       cv32a65x_debug_module #(
-        .DM_REGION_START ( DM_REGION_START )
+        .DM_REGION_START ( DM_REGION_START ),
+        .DM_REGION_END   ( DM_REGION_END   )
       ) u_debug_module (
         .clk_i             ( clk_i             ),
         .rst_ni            ( rst_ni            ),
@@ -309,7 +315,17 @@ module cv32a65x_pf_subsys
         .dm_data_be_i      ( arb_data_be       ),
         .dm_data_wdata_i   ( arb_data_wdata    ),
         .dm_data_rvalid_o  ( dm_data_rvalid    ),
-        .dm_data_rdata_o   ( dm_data_rdata     )
+        .dm_data_rdata_o   ( dm_data_rdata     ),
+
+        .sba_req_o         ( sba_req           ),
+        .sba_gnt_i         ( sba_gnt           ),
+        .sba_addr_o        ( sba_addr          ),
+        .sba_we_o          ( sba_we            ),
+        .sba_be_o          ( sba_be            ),
+        .sba_wdata_o       ( sba_wdata         ),
+        .sba_rvalid_i      ( sba_rvalid        ),
+        .sba_rdata_i       ( sba_rdata         ),
+        .sba_err_i         ( sba_err           )
       );
     end else begin : gen_external_raw_dm
       assign int_dm_debug_req  = 1'b0;
@@ -325,6 +341,11 @@ module cv32a65x_pf_subsys
       assign dm_data_gnt       = 1'b0;
       assign dm_data_rvalid    = 1'b0;
       assign dm_data_rdata     = 32'h0;
+      assign sba_req           = 1'b0;
+      assign sba_addr          = 32'h0;
+      assign sba_we            = 1'b0;
+      assign sba_be            = 4'h0;
+      assign sba_wdata         = 32'h0;
       wire _unused_jtag = &{1'b0, jtag_tck_i, jtag_tms_i, jtag_tdi_i, jtag_trstn_i};
     end
   endgenerate
@@ -409,8 +430,10 @@ module cv32a65x_pf_subsys
 
   // ---------------------------------------------------------------------------
   // Store-Priority Arbitrated Data Plane & In-Order Demux (DM / CLINT / M_AXI_DATA)
+  // Priority: 1. CPU Store -> 2. CPU Load -> 3. Debug SBA (zero-halt system bus access)
   // ---------------------------------------------------------------------------
   logic        arb_sel_store;
+  logic        arb_sel_sba;
   logic        arb_can_issue;
   logic        arb_data_req;
   logic        arb_data_gnt;
@@ -431,23 +454,35 @@ module cv32a65x_pf_subsys
   logic        sel_clint_data;
   logic        int_data_aid_q;
 
-  // Store wins priority whenever requested; in-flight loads drain before store issues,
-  // and in-flight store completes (BVALID / internal rvalid) before any younger load issues.
-  assign arb_sel_store    = core_store_req;
-  assign arb_can_issue    = !ndmreset_o && !store_pending_q &&
-                            (arb_sel_store ? (load_cnt_q == 2'd0) : (load_cnt_q < 2'd2));
+  // Store wins priority over load by default and Debug SBA takes idle data cycles;
+  // a 16-cycle anti-starvation timer bounds SBA wait latency (< 60 cycles) when
+  // back-to-back store/load buffers saturate the Data-OBI bus continuously.
+  logic [3:0]  sba_wait_q;
+  logic        sba_starved;
+  logic        sba_hold_cpu;
 
-  assign arb_data_req     = (core_store_req || core_load_req) && arb_can_issue;
-  assign arb_data_we      = arb_sel_store;
-  assign arb_data_addr    = arb_sel_store ? core_store_addr    : core_load_addr;
-  assign arb_data_be      = arb_sel_store ? core_store_be      : core_load_be;
-  assign arb_data_wdata   = arb_sel_store ? core_store_wdata   : 32'h0;
-  assign arb_data_aid     = arb_sel_store ? core_store_aid     : core_load_aid;
-  assign arb_data_memtype = arb_sel_store ? core_store_memtype : core_load_memtype;
-  assign arb_data_prot    = arb_sel_store ? core_store_prot    : core_load_prot;
-  assign arb_data_rready  = store_pending_q ? core_store_rready : core_load_rready;
+  assign sba_starved      = (sba_wait_q == 4'd15);
+  assign sba_hold_cpu     = sba_req && sba_starved && !sba_pending_q && !ndmreset_o;
+  assign arb_sel_sba      = sba_req && !sba_pending_q && !ndmreset_o &&
+                            !store_pending_q && (load_cnt_q == 2'd0) &&
+                            (sba_starved || (!core_store_req && !core_load_req));
+  assign arb_sel_store    = core_store_req && !sba_hold_cpu;
+  assign arb_can_issue    = !ndmreset_o && !store_pending_q && !sba_pending_q &&
+                            (arb_sel_sba   ? (load_cnt_q == 2'd0) :
+                             sba_hold_cpu  ? 1'b0                 :
+                             arb_sel_store ? (load_cnt_q == 2'd0) : (load_cnt_q < 2'd2));
 
-  assign sel_dm_data      = (INTERNAL_JTAG_DM && CVA6Cfg.DebugEn) &&
+  assign arb_data_req     = (arb_sel_sba || (!sba_hold_cpu && (core_store_req || core_load_req))) && arb_can_issue;
+  assign arb_data_we      = arb_sel_store ? 1'b1             : (arb_sel_sba ? sba_we    : 1'b0);
+  assign arb_data_addr    = arb_sel_store ? core_store_addr  : (arb_sel_sba ? sba_addr  : core_load_addr);
+  assign arb_data_be      = arb_sel_store ? core_store_be    : (arb_sel_sba ? sba_be    : core_load_be);
+  assign arb_data_wdata   = arb_sel_store ? core_store_wdata : (arb_sel_sba ? sba_wdata : 32'h0);
+  assign arb_data_aid     = arb_sel_store ? core_store_aid   : (arb_sel_sba ? 1'b0      : core_load_aid);
+  assign arb_data_memtype = arb_sel_store ? core_store_memtype : (arb_sel_sba ? 2'b00   : core_load_memtype);
+  assign arb_data_prot    = arb_sel_store ? core_store_prot    : (arb_sel_sba ? 3'b111  : core_load_prot);
+  assign arb_data_rready  = sba_pending_q ? 1'b1 : (store_pending_q ? core_store_rready : core_load_rready);
+
+  assign sel_dm_data      = (INTERNAL_JTAG_DM && CVA6Cfg.DebugEn) && !arb_sel_sba &&
                             (arb_data_addr >= DM_REGION_START) && (arb_data_addr <= DM_REGION_END);
   assign sel_clint_data   = INTERNAL_CLINT && !sel_dm_data &&
                             (arb_data_addr >= CLINT_REGION_START) && (arb_data_addr <= CLINT_REGION_END);
@@ -461,8 +496,9 @@ module cv32a65x_pf_subsys
                             sel_clint_data ? (clint_data_gnt && !axi_data_busy && !dm_data_rvalid)    :
                                              (axi_data_gnt   && !dm_data_rvalid && !clint_data_rvalid));
 
-  assign core_store_gnt   =  arb_sel_store && core_store_req && arb_data_gnt;
-  assign core_load_gnt    = !arb_sel_store && core_load_req  && arb_data_gnt;
+  assign core_store_gnt   =  arb_sel_store && !arb_sel_sba && core_store_req && arb_data_gnt;
+  assign core_load_gnt    = !arb_sel_store && !arb_sel_sba && core_load_req  && arb_data_gnt;
+  assign sba_gnt          =  arb_sel_sba   && arb_data_gnt;
 
   assign arb_data_rvalid  = dm_data_rvalid | clint_data_rvalid | axi_data_rvalid;
   assign arb_data_rdata   = dm_data_rvalid    ? dm_data_rdata    :
@@ -470,22 +506,47 @@ module cv32a65x_pf_subsys
   assign arb_data_rid     = (dm_data_rvalid || clint_data_rvalid) ? int_data_aid_q : axi_data_rid;
   assign arb_data_err     = (dm_data_rvalid || clint_data_rvalid) ? 1'b0           : axi_data_err;
 
-  assign core_store_rvalid =  store_pending_q && arb_data_rvalid;
+  assign core_store_rvalid = !sba_pending_q &&  store_pending_q && arb_data_rvalid;
   assign core_store_rid    = arb_data_rid;
   assign core_store_err    = arb_data_err;
 
-  assign core_load_rvalid  = !store_pending_q && arb_data_rvalid;
+  assign core_load_rvalid  = !sba_pending_q && !store_pending_q && arb_data_rvalid;
   assign core_load_rdata   = arb_data_rdata;
   assign core_load_rid     = arb_data_rid;
   assign core_load_err     = arb_data_err;
 
+  assign sba_rvalid        =  sba_pending_q && arb_data_rvalid;
+  assign sba_rdata         = arb_data_rdata;
+  assign sba_err           = arb_data_err;
+
   logic store_accept, store_retire;
   logic load_accept,  load_retire;
+  logic sba_accept;
 
   assign store_accept = core_store_req && core_store_gnt;
   assign store_retire = core_store_rvalid && core_store_rready;
   assign load_accept  = core_load_req && core_load_gnt;
   assign load_retire  = core_load_rvalid && core_load_rready;
+  assign sba_accept   = sba_req && sba_gnt;
+
+  always_ff @(posedge clk_i or negedge rst_ni) begin
+    if (!rst_ni) begin
+      sba_pending_q <= 1'b0;
+      sba_wait_q    <= 4'd0;
+    end else begin
+      if (sba_accept) begin
+        sba_pending_q <= 1'b1;
+      end else if (sba_rvalid) begin
+        sba_pending_q <= 1'b0;
+      end
+
+      if (!sba_req || sba_accept || sba_pending_q || ndmreset_o) begin
+        sba_wait_q <= 4'd0;
+      end else if (sba_wait_q != 4'd15) begin
+        sba_wait_q <= sba_wait_q + 4'd1;
+      end
+    end
+  end
 
   always_ff @(posedge clk_i or negedge core_rst_ni) begin
     if (!core_rst_ni) begin
